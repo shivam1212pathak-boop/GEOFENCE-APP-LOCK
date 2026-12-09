@@ -1,0 +1,2368 @@
+<!DOCTYPE html>
+<html lang="en" class="dark">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>GeoFence Lock: Social Media Zone Blocker</title>
+
+  <!-- Tailwind CSS via CDN -->
+  <script src="https://cdn.tailwindcss.com"></script>
+  <script>
+    tailwind.config = {
+      darkMode: 'class',
+      theme: {
+        extend: {
+          fontFamily: {
+            sans: ['Inter', 'system-ui', '-apple-system', 'BlinkMacSystemFont', 'Segoe UI', 'Roboto', 'sans-serif'],
+            mono: ['ui-monospace', 'SFMono-Regular', 'Menlo', 'Monaco', 'Consolas', 'monospace'],
+          },
+        },
+      },
+    };
+  </script>
+
+  <!-- Inter Font -->
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&display=swap" rel="stylesheet" />
+
+  <!-- Leaflet CSS & JS (Keyless OpenStreetMap support) -->
+  <link
+    rel="stylesheet"
+    href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css"
+    integrity="sha256-p4NxAoJBhIIN+hmNHrzRCf9tD/miZyoHS5obTRR9BMY="
+    crossorigin=""
+  />
+  <script
+    src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"
+    integrity="sha256-20nQCchB9co0qIjJZRGuk2/Z9VM+kNiyxNV1lvTlZBo="
+    crossorigin=""
+  ></script>
+
+  <style>
+    /* Custom scrollbar and subtle visual enhancements */
+    ::-webkit-scrollbar {
+      width: 6px;
+      height: 6px;
+    }
+    ::-webkit-scrollbar-track {
+      background: rgba(15, 23, 42, 0.5);
+    }
+    ::-webkit-scrollbar-thumb {
+      background: rgba(71, 85, 105, 0.8);
+      border-radius: 9999px;
+    }
+    ::-webkit-scrollbar-thumb:hover {
+      background: rgba(100, 116, 139, 0.95);
+    }
+
+    .leaflet-container {
+      background: #0b1220;
+      font-family: 'Inter', sans-serif;
+    }
+
+    @keyframes pulseRing {
+      0% {
+        transform: scale(0.85);
+        opacity: 0.85;
+      }
+      100% {
+        transform: scale(2.1);
+        opacity: 0;
+      }
+    }
+
+    .gps-pulse-ring {
+      animation: pulseRing 2s cubic-bezier(0.24, 0, 0.38, 1) infinite;
+    }
+  </style>
+</head>
+<body class="bg-slate-950 text-slate-100 font-sans min-h-screen antialiased selection:bg-indigo-500/30 selection:text-indigo-200">
+  <!-- Toast / Status Banner Container (replaces alert()) -->
+  <div id="toastContainer" class="fixed top-4 right-4 z-50 flex flex-col gap-2 max-w-sm w-full pointer-events-none px-3 sm:px-0"></div>
+
+  <!-- Top Navigation Header -->
+  <header class="sticky top-0 z-30 border-b border-slate-800/90 bg-slate-950/90 backdrop-blur-md">
+    <div class="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-3.5 flex flex-wrap items-center justify-between gap-3">
+      <div class="flex items-center gap-3">
+        <div class="w-10 h-10 rounded-2xl bg-gradient-to-br from-indigo-500 via-purple-500 to-rose-500 flex items-center justify-center shadow-lg shadow-indigo-500/20 shrink-0">
+          <!-- Shield Lock SVG -->
+          <svg class="w-5 h-5 text-white" fill="none" stroke="currentColor" stroke-width="2.2" viewBox="0 0 24 24">
+            <path stroke-linecap="round" stroke-linejoin="round" d="M12 3l7 4v5c0 4.5-3 8.5-7 10-4-1.5-7-5.5-7-10V7l7-4z" />
+            <rect x="9.5" y="10.5" width="5" height="4.5" rx="1" />
+            <path stroke-linecap="round" d="M10.75 10.5V9.25a1.25 1.25 0 012.5 0v1.25" />
+          </svg>
+        </div>
+        <div>
+          <div class="flex items-center gap-2 flex-wrap">
+            <h1 class="text-base sm:text-lg font-bold tracking-tight text-white">
+              GeoFence Lock
+            </h1>
+            <span class="text-[11px] font-semibold px-2 py-0.5 rounded-full bg-indigo-500/15 text-indigo-300 border border-indigo-500/30">
+              Social Media Zone Blocker
+            </span>
+          </div>
+          <p class="text-xs text-slate-400">
+            College Project Simulator • Haversine Geofencing • Keyless OpenStreetMap &amp; Browser Geolocation
+          </p>
+        </div>
+      </div>
+
+      <div class="flex items-center gap-2 sm:gap-3">
+        <!-- Global Geofence Status Pill -->
+        <div id="globalStatusBadge" class="flex items-center gap-2 px-3 py-1.5 rounded-full text-xs font-semibold border bg-emerald-500/10 text-emerald-300 border-emerald-500/30">
+          <span id="globalStatusDot" class="w-2 h-2 rounded-full bg-emerald-400"></span>
+          <span id="globalStatusText">Outside Restricted Zones</span>
+        </div>
+
+        <button
+          id="openArchitectureBtn"
+          type="button"
+          class="px-3.5 py-2 rounded-xl text-xs font-semibold bg-slate-900 hover:bg-slate-800 text-slate-200 border border-slate-700/80 transition cursor-pointer flex items-center gap-1.5"
+        >
+          <svg class="w-4 h-4 text-indigo-400" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+            <path stroke-linecap="round" stroke-linejoin="round" d="M13 16h-1v-4h-1m1-4h.01M12 2a10 10 0 100 20 10 10 0 000-20z" />
+          </svg>
+          <span>Architecture &amp; APIs</span>
+        </button>
+      </div>
+    </div>
+  </header>
+
+  <!-- Main Workspace -->
+  <main class="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-6 space-y-6">
+    <!-- Top Summary Metric Strip -->
+    <section class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
+      <div class="rounded-2xl bg-slate-900/80 border border-slate-800 p-4">
+        <div class="text-xs font-medium text-slate-400">Current Coordinates</div>
+        <div id="coordReadout" class="mt-1 font-mono text-sm font-semibold text-white">
+          18.520400, 73.856700
+        </div>
+        <div id="locationSourceLabel" class="mt-1 text-[11px] text-slate-400 truncate">
+          Preset: Pune City Center
+        </div>
+      </div>
+
+      <div class="rounded-2xl bg-slate-900/80 border border-slate-800 p-4">
+        <div class="text-xs font-medium text-slate-400">Active Geofence State</div>
+        <div id="zoneStateReadout" class="mt-1 text-sm font-bold text-emerald-400">
+          CLEAR — No Zone Breach
+        </div>
+        <div id="nearestZoneReadout" class="mt-1 text-[11px] text-slate-400 truncate">
+          Checking active zones...
+        </div>
+      </div>
+
+      <div class="rounded-2xl bg-slate-900/80 border border-slate-800 p-4">
+        <div class="text-xs font-medium text-slate-400">Currently Locked Apps</div>
+        <div id="lockedCountReadout" class="mt-1 text-sm font-bold text-white">
+          0 of 3 Locked
+        </div>
+        <div id="lockedAppsSummary" class="mt-1 text-[11px] text-slate-400 truncate">
+          Instagram, Snapchat, Facebook unlocked
+        </div>
+      </div>
+
+      <div class="rounded-2xl bg-slate-900/80 border border-slate-800 p-4">
+        <div class="text-xs font-medium text-slate-400">Map &amp; Sensor Engine</div>
+        <div id="engineStatusReadout" class="mt-1 text-sm font-bold text-indigo-300">
+          OSM Tiles • GPS Ready
+        </div>
+        <div class="mt-1 text-[11px] text-slate-400">
+          Zero API keys • Haversine radius engine
+        </div>
+      </div>
+    </section>
+
+    <!-- Primary 3-Column / Responsive Grid: Map & Location Controls | Zone & App Lock Rules | Phone Simulator -->
+    <div class="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
+      <!-- Left & Center-Left (7 cols): Interactive Map + Coordinate / GPS / Search Controls -->
+      <section class="lg:col-span-7 space-y-6">
+        <!-- Interactive Map Card -->
+        <div class="rounded-2xl bg-slate-900/90 border border-slate-800 overflow-hidden shadow-xl">
+          <div class="px-4 py-3 border-b border-slate-800 flex flex-wrap items-center justify-between gap-2 bg-slate-900">
+            <div class="flex items-center gap-2">
+              <span class="text-sm font-semibold text-white">Interactive Geofence Map</span>
+              <span id="mapModeBadge" class="text-[11px] font-medium px-2.5 py-0.5 rounded-full bg-indigo-500/15 text-indigo-300 border border-indigo-500/30">
+                Click Map: Set User Location
+              </span>
+            </div>
+            <span id="mapEngineTag" class="text-[11px] font-mono text-slate-400">
+              Leaflet + OpenStreetMap
+            </span>
+          </div>
+
+          <!-- Map Pick Mode Switcher Banner -->
+          <div class="px-4 py-2.5 bg-slate-950/80 border-b border-slate-800 flex flex-wrap items-center justify-between gap-2">
+            <span class="text-xs text-slate-300 font-medium">Map Click Action:</span>
+            <div class="flex items-center gap-2 flex-wrap">
+              <button
+                id="modeUserBtn"
+                type="button"
+                class="px-3 py-1.5 rounded-xl text-xs font-semibold bg-indigo-600 text-white shadow-sm transition cursor-pointer"
+              >
+                Pick on Map: User Location
+              </button>
+              <button
+                id="modeZoneBtn"
+                type="button"
+                class="px-3 py-1.5 rounded-xl text-xs font-semibold bg-slate-800 hover:bg-slate-700 text-slate-200 border border-slate-700 transition cursor-pointer"
+              >
+                Pick on Map: Zone Center
+              </button>
+            </div>
+          </div>
+
+          <!-- Map Container (Leaflet or Fallback Radar Canvas) -->
+          <div class="relative w-full h-80 sm:h-96 bg-slate-950">
+            <div id="leafletMap" class="w-full h-full z-10"></div>
+            <canvas id="fallbackRadarCanvas" class="hidden w-full h-full cursor-crosshair"></canvas>
+
+            <!-- Fallback Notice Pill -->
+            <div
+              id="fallbackNotice"
+              class="hidden absolute top-3 left-3 z-20 max-w-xs rounded-xl bg-amber-950/90 border border-amber-500/40 px-3 py-2 text-[11px] text-amber-200 shadow-lg"
+            >
+              External map tiles unavailable or offline — running interactive Radar Coordinate Grid. Clicking/tapping works identically!
+            </div>
+          </div>
+
+          <!-- Location & Coordinate Selection Controls -->
+          <div class="p-4 sm:p-5 space-y-4 bg-slate-900">
+            <!-- Nominatim Place Search -->
+            <div>
+              <label for="placeSearchInput" class="block text-xs font-semibold uppercase tracking-wider text-slate-400 mb-1.5">
+                Place Search (OpenStreetMap Nominatim — No API Key Required)
+              </label>
+              <form id="placeSearchForm" class="flex flex-col sm:flex-row gap-2">
+                <input
+                  id="placeSearchInput"
+                  type="text"
+                  placeholder="Search a place (e.g., Shivajinagar Pune, Deccan Gymkhana, MG Road)..."
+                  class="flex-1 rounded-xl bg-slate-950 border border-slate-700 focus:border-indigo-500 focus:ring-1 focus:ring-indigo-500 px-3.5 py-2 text-xs sm:text-sm text-white placeholder-slate-500 outline-none transition"
+                />
+                <button
+                  id="placeSearchBtn"
+                  type="submit"
+                  class="px-4 py-2 rounded-xl text-xs sm:text-sm font-semibold bg-slate-800 hover:bg-slate-700 text-indigo-300 border border-slate-700 transition cursor-pointer shrink-0"
+                >
+                  Search Place
+                </button>
+              </form>
+              <div id="placeSearchResults" class="hidden mt-2 space-y-1.5 max-h-40 overflow-y-auto"></div>
+            </div>
+
+            <!-- Browser Geolocation Buttons + Presets -->
+            <div class="space-y-2.5">
+              <div class="flex flex-wrap items-center justify-between gap-2">
+                <span class="text-xs font-semibold uppercase tracking-wider text-slate-400">
+                  Browser GPS &amp; Quick Presets
+                </span>
+                <div class="flex items-center gap-2 flex-wrap">
+                  <button
+                    id="useGpsBtn"
+                    type="button"
+                    class="px-3 py-1.5 rounded-xl text-xs font-semibold bg-emerald-600/20 hover:bg-emerald-600/30 text-emerald-300 border border-emerald-500/40 transition cursor-pointer flex items-center gap-1.5"
+                  >
+                    <svg class="w-3.5 h-3.5" fill="none" stroke="currentColor" stroke-width="2.2" viewBox="0 0 24 24">
+                      <circle cx="12" cy="12" r="3" />
+                      <path stroke-linecap="round" d="M12 2v3m0 14v3M2 12h3m14 0h3" />
+                    </svg>
+                    <span>Use My GPS</span>
+                  </button>
+                  <button
+                    id="watchGpsBtn"
+                    type="button"
+                    class="px-3 py-1.5 rounded-xl text-xs font-semibold bg-slate-800 hover:bg-slate-700 text-slate-200 border border-slate-700 transition cursor-pointer flex items-center gap-1.5"
+                  >
+                    <span id="watchGpsDot" class="w-2 h-2 rounded-full bg-slate-400"></span>
+                    <span id="watchGpsLabel">Watch Position: OFF</span>
+                  </button>
+                </div>
+              </div>
+
+              <!-- Pune & Simulation Presets -->
+              <div id="presetsContainer" class="flex flex-wrap gap-2"></div>
+            </div>
+
+            <!-- Manual Latitude / Longitude Numeric Inputs -->
+            <form id="manualCoordForm" class="pt-2 border-t border-slate-800/80">
+              <div class="text-xs font-semibold uppercase tracking-wider text-slate-400 mb-2">
+                Explicit Coordinates (Latitude &amp; Longitude)
+              </div>
+              <div class="grid grid-cols-1 sm:grid-cols-3 gap-2.5">
+                <div>
+                  <label for="latInput" class="block text-[11px] text-slate-400 mb-1">Latitude (-90 to 90)</label>
+                  <input
+                    id="latInput"
+                    type="number"
+                    step="any"
+                    min="-90"
+                    max="90"
+                    required
+                    class="w-full rounded-xl bg-slate-950 border border-slate-700 focus:border-indigo-500 px-3 py-2 text-xs sm:text-sm font-mono text-white outline-none"
+                  />
+                </div>
+                <div>
+                  <label for="lngInput" class="block text-[11px] text-slate-400 mb-1">Longitude (-180 to 180)</label>
+                  <input
+                    id="lngInput"
+                    type="number"
+                    step="any"
+                    min="-180"
+                    max="180"
+                    required
+                    class="w-full rounded-xl bg-slate-950 border border-slate-700 focus:border-indigo-500 px-3 py-2 text-xs sm:text-sm font-mono text-white outline-none"
+                  />
+                </div>
+                <div class="flex items-end">
+                  <button
+                    type="submit"
+                    class="w-full py-2 px-4 rounded-xl text-xs sm:text-sm font-semibold bg-indigo-600 hover:bg-indigo-500 text-white transition cursor-pointer"
+                  >
+                    Apply Coordinates
+                  </button>
+                </div>
+              </div>
+            </form>
+          </div>
+        </div>
+
+        <!-- Restricted Geofence Zones Manager Card -->
+        <div class="rounded-2xl bg-slate-900/90 border border-slate-800 p-4 sm:p-5 space-y-4">
+          <div class="flex flex-wrap items-center justify-between gap-2">
+            <div>
+              <h2 class="text-sm sm:text-base font-bold text-white">Restricted Geofence Zones</h2>
+              <p class="text-xs text-slate-400">
+                Create a zone with custom coordinates &amp; radius (or pick its center directly on the map).
+              </p>
+            </div>
+            <button
+              id="resetZonesBtn"
+              type="button"
+              class="px-3 py-1.5 rounded-xl text-xs font-semibold bg-slate-800 hover:bg-slate-700 text-slate-300 border border-slate-700 transition cursor-pointer"
+            >
+              Reset Default Zones
+            </button>
+          </div>
+
+          <!-- Create / Configure Zone Form -->
+          <form id="createZoneForm" class="rounded-xl bg-slate-950/90 border border-slate-800 p-3.5 sm:p-4 space-y-3">
+            <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
+              <div>
+                <label for="zoneNameInput" class="block text-xs font-medium text-slate-300 mb-1">Zone Name</label>
+                <input
+                  id="zoneNameInput"
+                  type="text"
+                  placeholder="e.g., Library Quiet Zone"
+                  required
+                  class="w-full rounded-xl bg-slate-900 border border-slate-700 focus:border-rose-500 px-3 py-2 text-xs sm:text-sm text-white outline-none"
+                />
+              </div>
+              <div>
+                <div class="flex items-center justify-between text-xs mb-1">
+                  <label for="zoneRadiusSlider" class="font-medium text-slate-300">Zone Radius</label>
+                  <span id="zoneRadiusValue" class="font-mono font-semibold text-rose-400">350 m</span>
+                </div>
+                <input
+                  id="zoneRadiusSlider"
+                  type="range"
+                  min="50"
+                  max="2500"
+                  step="25"
+                  value="350"
+                  class="w-full accent-rose-500 cursor-pointer mt-1.5"
+                />
+              </div>
+            </div>
+
+            <div class="grid grid-cols-1 sm:grid-cols-3 gap-3 items-end">
+              <div>
+                <label for="zoneLatInput" class="block text-xs font-medium text-slate-300 mb-1">Zone Latitude</label>
+                <input
+                  id="zoneLatInput"
+                  type="number"
+                  step="any"
+                  min="-90"
+                  max="90"
+                  value="18.5290"
+                  required
+                  class="w-full rounded-xl bg-slate-900 border border-slate-700 focus:border-rose-500 px-3 py-2 text-xs sm:text-sm font-mono text-white outline-none"
+                />
+              </div>
+              <div>
+                <label for="zoneLngInput" class="block text-xs font-medium text-slate-300 mb-1">Zone Longitude</label>
+                <input
+                  id="zoneLngInput"
+                  type="number"
+                  step="any"
+                  min="-180"
+                  max="180"
+                  value="73.8565"
+                  required
+                  class="w-full rounded-xl bg-slate-900 border border-slate-700 focus:border-rose-500 px-3 py-2 text-xs sm:text-sm font-mono text-white outline-none"
+                />
+              </div>
+              <div class="flex gap-2">
+                <button
+                  id="pickZoneOnMapBtn"
+                  type="button"
+                  class="flex-1 py-2 px-3 rounded-xl text-xs font-semibold bg-slate-800 hover:bg-slate-700 text-rose-300 border border-rose-500/30 transition cursor-pointer"
+                >
+                  Pick on Map
+                </button>
+                <button
+                  type="submit"
+                  class="flex-1 py-2 px-3 rounded-xl text-xs font-semibold bg-rose-600 hover:bg-rose-500 text-white transition cursor-pointer"
+                >
+                  + Add Zone
+                </button>
+              </div>
+            </div>
+          </form>
+
+          <!-- Active & Saved Zones List -->
+          <div id="zonesListContainer" class="space-y-2.5"></div>
+        </div>
+      </section>
+
+      <!-- Right Column (5 cols): Per-App Lock Controls + Multi-App Phone Simulator + Transition Log -->
+      <section class="lg:col-span-5 space-y-6">
+        <!-- Per-App Lock Policy Toggles -->
+        <div class="rounded-2xl bg-slate-900/90 border border-slate-800 p-4 sm:p-5 space-y-3">
+          <div class="flex items-center justify-between">
+            <div>
+              <h2 class="text-sm sm:text-base font-bold text-white">Social Media Lock Policy</h2>
+              <p class="text-xs text-slate-400">
+                Toggle which apps lock automatically when inside an active restricted zone.
+              </p>
+            </div>
+          </div>
+
+          <div id="lockPolicyToggles" class="grid grid-cols-1 sm:grid-cols-3 lg:grid-cols-1 gap-2.5"></div>
+        </div>
+
+        <!-- Multi-App Phone Simulator -->
+        <div class="rounded-3xl bg-slate-900 border-2 border-slate-800 shadow-2xl overflow-hidden">
+          <!-- Phone Top Bezel / Status Bar -->
+          <div class="px-5 py-3 bg-slate-950 border-b border-slate-800 flex items-center justify-between text-[11px] text-slate-400">
+            <span class="font-mono font-semibold text-slate-300">GeoPhone OS 18</span>
+            <div class="flex items-center gap-2 font-mono">
+              <span id="phoneZoneIndicator" class="px-2 py-0.5 rounded-full bg-emerald-500/15 text-emerald-300">
+                Zone Clear
+              </span>
+              <span>100%</span>
+            </div>
+          </div>
+
+          <!-- App Switcher Tabs (Instagram, Snapchat, Facebook) -->
+          <div class="grid grid-cols-3 bg-slate-950/90 border-b border-slate-800 p-1.5 gap-1.5" id="appTabsBar">
+            <button
+              data-app="instagram"
+              type="button"
+              class="app-tab-btn py-2 px-2 rounded-xl text-xs font-semibold flex items-center justify-center gap-1.5 transition cursor-pointer bg-gradient-to-r from-pink-500/20 to-amber-500/20 text-pink-200 border border-pink-500/40"
+            >
+              <span>Instagram</span>
+              <span data-lock-badge="instagram" class="hidden w-2 h-2 rounded-full bg-rose-500"></span>
+            </button>
+            <button
+              data-app="snapchat"
+              type="button"
+              class="app-tab-btn py-2 px-2 rounded-xl text-xs font-semibold flex items-center justify-center gap-1.5 transition cursor-pointer text-slate-400 hover:text-white hover:bg-slate-900"
+            >
+              <span>Snapchat</span>
+              <span data-lock-badge="snapchat" class="hidden w-2 h-2 rounded-full bg-rose-500"></span>
+            </button>
+            <button
+              data-app="facebook"
+              type="button"
+              class="app-tab-btn py-2 px-2 rounded-xl text-xs font-semibold flex items-center justify-center gap-1.5 transition cursor-pointer text-slate-400 hover:text-white hover:bg-slate-900"
+            >
+              <span>Facebook</span>
+              <span data-lock-badge="facebook" class="hidden w-2 h-2 rounded-full bg-rose-500"></span>
+            </button>
+          </div>
+
+          <!-- Phone Screen Viewport (with Lock Overlay) -->
+          <div class="relative min-h-[430px] bg-slate-950 flex flex-col justify-between overflow-hidden">
+            <!-- Active App Content -->
+            <div id="phoneAppViewport" class="p-4 space-y-3.5 flex-1"></div>
+
+            <!-- Locked in Restricted Zone Overlay -->
+            <div
+              id="appLockOverlay"
+              class="hidden absolute inset-0 z-20 bg-slate-950/95 backdrop-blur-md p-6 flex flex-col items-center justify-center text-center"
+            >
+              <div class="w-16 h-16 rounded-2xl bg-rose-500/15 border border-rose-500/40 flex items-center justify-center mb-4 shadow-lg shadow-rose-500/10">
+                <svg class="w-8 h-8 text-rose-400" fill="none" stroke="currentColor" stroke-width="2.2" viewBox="0 0 24 24">
+                  <rect x="5" y="11" width="14" height="10" rx="2" />
+                  <path stroke-linecap="round" d="M8 11V7a4 4 0 018 0v4" />
+                </svg>
+              </div>
+
+              <span class="text-[11px] font-bold uppercase tracking-widest px-3 py-1 rounded-full bg-rose-500/20 text-rose-300 border border-rose-500/30 mb-2">
+                Locked in Restricted Zone
+              </span>
+
+              <h3 id="lockOverlayAppTitle" class="text-lg font-extrabold text-white mb-1">
+                Instagram is Locked
+              </h3>
+
+              <p id="lockOverlayReason" class="text-xs text-slate-300 max-w-xs leading-relaxed mb-4">
+                You are inside a restricted geofence zone.
+              </p>
+
+              <div class="w-full max-w-xs rounded-2xl bg-slate-900/90 border border-slate-800 p-3.5 text-left space-y-1.5 text-xs mb-4">
+                <div class="flex justify-between gap-2">
+                  <span class="text-slate-400">Triggering Zone:</span>
+                  <span id="lockOverlayZoneName" class="font-semibold text-rose-300 text-right">—</span>
+                </div>
+                <div class="flex justify-between gap-2">
+                  <span class="text-slate-400">Distance to Center:</span>
+                  <span id="lockOverlayDistance" class="font-mono font-semibold text-white">—</span>
+                </div>
+                <div class="flex justify-between gap-2">
+                  <span class="text-slate-400">Zone Radius:</span>
+                  <span id="lockOverlayRadius" class="font-mono font-semibold text-slate-200">—</span>
+                </div>
+              </div>
+
+              <button
+                id="overlayStepOutsideBtn"
+                type="button"
+                class="px-4 py-2 rounded-xl text-xs font-semibold bg-slate-800 hover:bg-slate-700 text-slate-200 border border-slate-700 transition cursor-pointer"
+              >
+                Move Outside Zone (Pune Center)
+              </button>
+            </div>
+          </div>
+
+          <!-- Phone Bottom Home Indicator -->
+          <div class="py-2.5 bg-slate-950 border-t border-slate-800 flex justify-center">
+            <div class="w-28 h-1 rounded-full bg-slate-700"></div>
+          </div>
+        </div>
+
+        <!-- State Transition Log -->
+        <div class="rounded-2xl bg-slate-900/90 border border-slate-800 p-4 sm:p-5 space-y-3">
+          <div class="flex items-center justify-between gap-2">
+            <div>
+              <h2 class="text-sm sm:text-base font-bold text-white">State Transition Log</h2>
+              <p class="text-xs text-slate-400">
+                Tracks zone entry/exit, lock policy toggles, and coordinate updates.
+              </p>
+            </div>
+            <button
+              id="clearLogBtn"
+              type="button"
+              class="px-3 py-1.5 rounded-xl text-xs font-semibold bg-slate-800 hover:bg-slate-700 text-slate-300 border border-slate-700 transition cursor-pointer"
+            >
+              Clear Log
+            </button>
+          </div>
+
+          <div id="transitionLogContainer" class="space-y-2 max-h-64 overflow-y-auto pr-1"></div>
+        </div>
+      </section>
+    </div>
+  </main>
+
+  <!-- Architecture & APIs Modal -->
+  <div
+    id="architectureModal"
+    class="hidden fixed inset-0 z-50 bg-slate-950/80 backdrop-blur-sm p-4 flex items-center justify-center overflow-y-auto"
+    role="dialog"
+    aria-modal="true"
+    aria-labelledby="archModalTitle"
+  >
+    <div class="w-full max-w-2xl rounded-2xl bg-slate-900 border border-slate-700 shadow-2xl overflow-hidden my-8">
+      <div class="px-5 py-4 border-b border-slate-800 flex items-center justify-between">
+        <div>
+          <h2 id="archModalTitle" class="text-base sm:text-lg font-bold text-white">
+            System Architecture &amp; Keyless Web APIs
+          </h2>
+          <p class="text-xs text-slate-400">
+            How GeoFence Lock works without paid map or location API keys
+          </p>
+        </div>
+        <button
+          id="closeArchitectureBtn"
+          type="button"
+          class="w-8 h-8 rounded-xl bg-slate-800 hover:bg-slate-700 text-slate-300 flex items-center justify-center transition cursor-pointer"
+          aria-label="Close modal"
+        >
+          ✕
+        </button>
+      </div>
+
+      <div class="p-5 sm:p-6 space-y-4 text-xs sm:text-sm text-slate-300 leading-relaxed max-h-[75vh] overflow-y-auto">
+        <div class="rounded-xl bg-slate-950/90 border border-slate-800 p-4 space-y-1.5">
+          <h3 class="font-bold text-indigo-300">1. Keyless Map &amp; Geocoding (OpenStreetMap + Leaflet)</h3>
+          <p>
+            Map tiles are loaded directly from <code class="font-mono text-xs text-indigo-200">https://tile.openstreetmap.org/{z}/{x}/{y}.png</code> using Leaflet, and place search queries OpenStreetMap Nominatim. Neither requires an API key. If external tiles or network requests are blocked or offline, the app automatically falls back to an interactive HTML5 Canvas coordinate radar grid.
+          </p>
+        </div>
+
+        <div class="rounded-xl bg-slate-950/90 border border-slate-800 p-4 space-y-1.5">
+          <h3 class="font-bold text-emerald-300">2. Browser Geolocation API (getCurrentPosition &amp; watchPosition)</h3>
+          <p>
+            When you click <strong>Use My GPS</strong>, the app calls <code class="font-mono text-xs text-emerald-200">navigator.geolocation.getCurrentPosition()</code>. Toggling <strong>Watch Position</strong> starts <code class="font-mono text-xs text-emerald-200">navigator.geolocation.watchPosition()</code> to continuously stream coordinate updates and re-evaluate geofences in real time. You can also simulate any coordinate via map clicks, presets, or manual latitude/longitude inputs.
+          </p>
+        </div>
+
+        <div class="rounded-xl bg-slate-950/90 border border-slate-800 p-4 space-y-1.5">
+          <h3 class="font-bold text-rose-300">3. Geofencing Engine (Haversine Great-Circle Formula)</h3>
+          <p>
+            For every enabled restricted zone, the engine computes spherical surface distance <code class="font-mono text-xs text-rose-200">d</code> (in meters) between the user's <code class="font-mono text-xs">(lat1, lon1)</code> and the zone center <code class="font-mono text-xs">(lat2, lon2)</code> using Earth radius <code class="font-mono text-xs">R = 6,371,000 m</code>:
+          </p>
+          <pre class="mt-2 p-3 rounded-lg bg-slate-900 border border-slate-800 font-mono text-xs text-slate-200 overflow-x-auto">a = sin²(Δφ/2) + cos(φ1)·cos(φ2)·sin²(Δλ/2)
+c = 2 · atan2(√a, √(1 − a))
+distance_meters = R · c
+isInsideZone = distance_meters &lt;= zone.radiusMeters</pre>
+        </div>
+
+        <div class="rounded-xl bg-slate-950/90 border border-slate-800 p-4 space-y-1.5">
+          <h3 class="font-bold text-amber-300">4. Per-App Lock State &amp; Transition Auditing</h3>
+          <p>
+            Instagram, Snapchat, and Facebook each maintain independent lock-policy toggles and interactive mini-views. Whenever <code class="font-mono text-xs">isInsideZone</code> transitions between <code class="font-mono text-xs">true</code> and <code class="font-mono text-xs">false</code>—or when you toggle a lock rule or move coordinates—the state engine updates the phone lock overlay and appends an immutable entry to the State Transition Log.
+          </p>
+        </div>
+      </div>
+
+      <div class="px-5 py-3.5 border-t border-slate-800 bg-slate-950/70 flex justify-end">
+        <button
+          id="doneArchitectureBtn"
+          type="button"
+          class="px-4 py-2 rounded-xl text-xs font-semibold bg-indigo-600 hover:bg-indigo-500 text-white transition cursor-pointer"
+        >
+          Got It
+        </button>
+      </div>
+    </div>
+  </div>
+
+  <script>
+    /**
+     * GeoFence Lock: Social Media Zone Blocker
+     * Complete self-contained application logic:
+     * - Keyless Leaflet + OpenStreetMap tiles with automatic HTML5 Canvas fallback
+     * - Browser Geolocation (getCurrentPosition + watchPosition) & Nominatim search
+     * - Explicit coordinate selection (numeric inputs, presets, map click modes)
+     * - Haversine geofencing engine
+     * - Multi-app phone simulator (Instagram, Snapchat, Facebook) with interactive content & lock overlay
+     * - State transition log & Architecture modal
+     */
+    (function () {
+      'use strict';
+
+      const EARTH_RADIUS_METERS = 6371000;
+
+      // Pune & nearby simulation presets
+      const LOCATION_PRESETS = [
+        {
+          id: 'pune_center',
+          label: 'Pune Center (Safe)',
+          lat: 18.5204,
+          lng: 73.8567,
+          description: 'Preset: Pune City Center',
+        },
+        {
+          id: 'fc_road_zone',
+          label: 'FC Road Study Zone (Inside)',
+          lat: 18.5218,
+          lng: 73.8414,
+          description: 'Preset: FC Road Study Zone',
+        },
+        {
+          id: 'koregaon_zone',
+          label: 'Koregaon Park Focus (Inside)',
+          lat: 18.5362,
+          lng: 73.8940,
+          description: 'Preset: Koregaon Park Focus Zone',
+        },
+        {
+          id: 'hinjewadi_outside',
+          label: 'Hinjewadi Tech Park (Outside)',
+          lat: 18.5913,
+          lng: 73.7389,
+          description: 'Preset: Hinjewadi Tech Park',
+        },
+      ];
+
+      function createDefaultZones() {
+        return [
+          {
+            id: 'zone-fc-road',
+            name: 'FC Road Exam & Library Zone',
+            lat: 18.5218,
+            lng: 73.8414,
+            radiusMeters: 450,
+            enabled: true,
+          },
+          {
+            id: 'zone-koregaon',
+            name: 'Koregaon Park Deep Focus Zone',
+            lat: 18.5362,
+            lng: 73.8940,
+            radiusMeters: 400,
+            enabled: true,
+          },
+        ];
+      }
+
+      function createDefaultApps() {
+        return {
+          instagram: {
+            id: 'instagram',
+            name: 'Instagram',
+            tagline: 'Reels & Stories',
+            accentClass: 'from-pink-500 via-rose-500 to-amber-500',
+            lockEnabled: true,
+            likes: { post1: 128, post2: 84 },
+            likedPosts: {},
+            commentText: '',
+            comments: ['Looks great from Pune!', 'Study session in progress 📚'],
+          },
+          snapchat: {
+            id: 'snapchat',
+            name: 'Snapchat',
+            tagline: 'Snaps & Streak',
+            accentClass: 'from-yellow-400 to-amber-500',
+            lockEnabled: true,
+            streakDays: 42,
+            snapsSent: 7,
+            activeFilter: 'Golden Hour',
+            notes: ['Campus walk before lecture', 'Streak safe!'],
+          },
+          facebook: {
+            id: 'facebook',
+            name: 'Facebook',
+            tagline: 'Community & Groups',
+            accentClass: 'from-blue-600 to-indigo-600',
+            lockEnabled: true,
+            reactions: { fb1: 56, fb2: 31 },
+            reacted: {},
+            groupPostInput: '',
+            posts: [
+              {
+                author: 'Pune CS Study Group',
+                time: '15m ago',
+                text: 'Geofencing project demo notes are uploaded in the drive.',
+              },
+            ],
+          },
+        };
+      }
+
+      // Application State
+      const state = {
+        userLat: 18.5204,
+        userLng: 73.8567,
+        locationSource: 'Preset: Pune City Center',
+        mapPickMode: 'user', // 'user' | 'zone'
+        draftZoneLat: 18.5290,
+        draftZoneLng: 73.8565,
+        draftZoneRadius: 350,
+        zones: createDefaultZones(),
+        apps: createDefaultApps(),
+        activeApp: 'instagram',
+        watchId: null,
+        lastBreachZoneId: null,
+        logs: [],
+      };
+
+      // DOM References
+      const dom = {};
+      function cacheDom() {
+        dom.toastContainer = document.getElementById('toastContainer');
+        dom.globalStatusBadge = document.getElementById('globalStatusBadge');
+        dom.globalStatusDot = document.getElementById('globalStatusDot');
+        dom.globalStatusText = document.getElementById('globalStatusText');
+
+        dom.coordReadout = document.getElementById('coordReadout');
+        dom.locationSourceLabel = document.getElementById('locationSourceLabel');
+        dom.zoneStateReadout = document.getElementById('zoneStateReadout');
+        dom.nearestZoneReadout = document.getElementById('nearestZoneReadout');
+        dom.lockedCountReadout = document.getElementById('lockedCountReadout');
+        dom.lockedAppsSummary = document.getElementById('lockedAppsSummary');
+        dom.engineStatusReadout = document.getElementById('engineStatusReadout');
+
+        dom.mapModeBadge = document.getElementById('mapModeBadge');
+        dom.mapEngineTag = document.getElementById('mapEngineTag');
+        dom.modeUserBtn = document.getElementById('modeUserBtn');
+        dom.modeZoneBtn = document.getElementById('modeZoneBtn');
+
+        dom.leafletMapEl = document.getElementById('leafletMap');
+        dom.fallbackCanvas = document.getElementById('fallbackRadarCanvas');
+        dom.fallbackNotice = document.getElementById('fallbackNotice');
+
+        dom.placeSearchForm = document.getElementById('placeSearchForm');
+        dom.placeSearchInput = document.getElementById('placeSearchInput');
+        dom.placeSearchBtn = document.getElementById('placeSearchBtn');
+        dom.placeSearchResults = document.getElementById('placeSearchResults');
+
+        dom.useGpsBtn = document.getElementById('useGpsBtn');
+        dom.watchGpsBtn = document.getElementById('watchGpsBtn');
+        dom.watchGpsDot = document.getElementById('watchGpsDot');
+        dom.watchGpsLabel = document.getElementById('watchGpsLabel');
+        dom.presetsContainer = document.getElementById('presetsContainer');
+
+        dom.manualCoordForm = document.getElementById('manualCoordForm');
+        dom.latInput = document.getElementById('latInput');
+        dom.lngInput = document.getElementById('lngInput');
+
+        dom.createZoneForm = document.getElementById('createZoneForm');
+        dom.zoneNameInput = document.getElementById('zoneNameInput');
+        dom.zoneRadiusSlider = document.getElementById('zoneRadiusSlider');
+        dom.zoneRadiusValue = document.getElementById('zoneRadiusValue');
+        dom.zoneLatInput = document.getElementById('zoneLatInput');
+        dom.zoneLngInput = document.getElementById('zoneLngInput');
+        dom.pickZoneOnMapBtn = document.getElementById('pickZoneOnMapBtn');
+        dom.resetZonesBtn = document.getElementById('resetZonesBtn');
+        dom.zonesListContainer = document.getElementById('zonesListContainer');
+
+        dom.lockPolicyToggles = document.getElementById('lockPolicyToggles');
+        dom.phoneZoneIndicator = document.getElementById('phoneZoneIndicator');
+        dom.appTabsBar = document.getElementById('appTabsBar');
+        dom.phoneAppViewport = document.getElementById('phoneAppViewport');
+        dom.appLockOverlay = document.getElementById('appLockOverlay');
+        dom.lockOverlayAppTitle = document.getElementById('lockOverlayAppTitle');
+        dom.lockOverlayReason = document.getElementById('lockOverlayReason');
+        dom.lockOverlayZoneName = document.getElementById('lockOverlayZoneName');
+        dom.lockOverlayDistance = document.getElementById('lockOverlayDistance');
+        dom.lockOverlayRadius = document.getElementById('lockOverlayRadius');
+        dom.overlayStepOutsideBtn = document.getElementById('overlayStepOutsideBtn');
+
+        dom.transitionLogContainer = document.getElementById('transitionLogContainer');
+        dom.clearLogBtn = document.getElementById('clearLogBtn');
+
+        dom.openArchitectureBtn = document.getElementById('openArchitectureBtn');
+        dom.closeArchitectureBtn = document.getElementById('closeArchitectureBtn');
+        dom.doneArchitectureBtn = document.getElementById('doneArchitectureBtn');
+        dom.architectureModal = document.getElementById('architectureModal');
+      }
+
+      // Utility: Safe HTML escaping
+      function escapeHtml(str) {
+        return String(str)
+          .replace(/&/g, '&amp;')
+          .replace(/</g, '&lt;')
+          .replace(/>/g, '&gt;')
+          .replace(/"/g, '&quot;')
+          .replace(/'/g, '&#39;');
+      }
+
+      // Non-blocking toast notification (replaces alert())
+      function showToast(message, type = 'info') {
+        if (!dom.toastContainer) return;
+        const colorMap = {
+          info: 'bg-slate-900 border-slate-700 text-slate-100',
+          success: 'bg-emerald-950/95 border-emerald-500/40 text-emerald-200',
+          warn: 'bg-amber-950/95 border-amber-500/40 text-amber-200',
+          error: 'bg-rose-950/95 border-rose-500/40 text-rose-200',
+        };
+        const toast = document.createElement('div');
+        toast.className = `pointer-events-auto rounded-xl border px-4 py-2.5 text-xs font-medium shadow-xl transition-all duration-200 ${
+          colorMap[type] || colorMap.info
+        }`;
+        toast.textContent = message;
+        dom.toastContainer.appendChild(toast);
+
+        setTimeout(() => {
+          toast.style.opacity = '0';
+          toast.style.transform = 'translateY(-6px)';
+          setTimeout(() => toast.remove(), 220);
+        }, 3200);
+      }
+
+      // Append entry to State Transition Log
+      function addLog(category, message, tone = 'info') {
+        const now = new Date();
+        const timeStr = now.toTimeString().split(' ')[0];
+        state.logs.unshift({
+          id: `${Date.now()}-${Math.random().toString(36).slice(2, 7)}`,
+          time: timeStr,
+          category,
+          message,
+          tone,
+        });
+        if (state.logs.length > 60) {
+          state.logs.length = 60;
+        }
+        renderTransitionLog();
+      }
+
+      // Haversine Great-Circle Distance in meters
+      function haversineMeters(lat1, lon1, lat2, lon2) {
+        const toRad = (deg) => (deg * Math.PI) / 180;
+        const dLat = toRad(lat2 - lat1);
+        const dLon = toRad(lon2 - lon1);
+        const rLat1 = toRad(lat1);
+        const rLat2 = toRad(lat2);
+
+        const sinHalfLat = Math.sin(dLat / 2);
+        const sinHalfLon = Math.sin(dLon / 2);
+        const a =
+          sinHalfLat * sinHalfLat +
+          Math.cos(rLat1) * Math.cos(rLat2) * sinHalfLon * sinHalfLon;
+        const c = 2 * Math.atan2(Math.sqrt(a), Math.sqrt(Math.max(0, 1 - a)));
+        return EARTH_RADIUS_METERS * c;
+      }
+
+      function formatDistance(meters) {
+        if (!Number.isFinite(meters)) return '—';
+        if (meters >= 1000) {
+          return `${(meters / 1000).toFixed(2)} km`;
+        }
+        return `${Math.round(meters)} m`;
+      }
+
+      // Evaluate geofences for current user coordinates
+      function evaluateGeofences() {
+        const zoneEvaluations = state.zones.map((zone) => {
+          const distanceMeters = haversineMeters(
+            state.userLat,
+            state.userLng,
+            zone.lat,
+            zone.lng
+          );
+          const inside = Boolean(zone.enabled) && distanceMeters <= zone.radiusMeters;
+          return {
+            zone,
+            distanceMeters,
+            inside,
+          };
+        });
+
+        const breachingZones = zoneEvaluations
+          .filter((item) => item.inside)
+          .sort((a, b) => a.distanceMeters - b.distanceMeters);
+
+        const sortedByDistance = [...zoneEvaluations].sort(
+          (a, b) => a.distanceMeters - b.distanceMeters
+        );
+
+        const activeBreach = breachingZones.length > 0 ? breachingZones[0] : null;
+        const nearest = sortedByDistance.length > 0 ? sortedByDistance[0] : null;
+
+        // Detect zone entry / exit transitions
+        const currentBreachId = activeBreach ? activeBreach.zone.id : null;
+        if (currentBreachId !== state.lastBreachZoneId) {
+          if (activeBreach) {
+            const lockedList = Object.values(state.apps)
+              .filter((a) => a.lockEnabled)
+              .map((a) => a.name);
+            addLog(
+              'ZONE ENTER',
+              `Entered "${activeBreach.zone.name}" (${Math.round(
+                activeBreach.distanceMeters
+              )}m / ${activeBreach.zone.radiusMeters}m). Policy-enabled apps: ${
+                lockedList.length ? lockedList.join(', ') : 'None'
+              }.`,
+              'alert'
+            );
+          } else if (state.lastBreachZoneId !== null) {
+            const prevZone = state.zones.find((z) => z.id === state.lastBreachZoneId);
+            addLog(
+              'ZONE EXIT',
+              `Exited "${prevZone ? prevZone.name : 'restricted zone'}". Restricted social apps unlocked.`,
+              'success'
+            );
+          }
+          state.lastBreachZoneId = currentBreachId;
+        }
+
+        return {
+          zoneEvaluations,
+          breachingZones,
+          activeBreach,
+          nearest,
+        };
+      }
+
+      // Map Engine (Leaflet with keyless OpenStreetMap tiles + automatic Canvas fallback)
+      let leafletMap = null;
+      let leafletUserMarker = null;
+      let leafletDraftZoneMarker = null;
+      let leafletZoneLayers = [];
+      let usingFallbackCanvas = false;
+
+      function initMapEngine() {
+        if (typeof window.L !== 'undefined') {
+          try {
+            leafletMap = L.map('leafletMap', {
+              center: [state.userLat, state.userLng],
+              zoom: 13,
+              zoomControl: true,
+            });
+
+            // Keyless OpenStreetMap standard tile layer
+            const osmLayer = L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png', {
+              attribution: '&copy; OpenStreetMap contributors',
+              maxZoom: 19,
+            });
+
+            let tileErrorCount = 0;
+            osmLayer.on('tileerror', () => {
+              tileErrorCount += 1;
+              if (tileErrorCount >= 4 && !usingFallbackCanvas) {
+                activateFallbackCanvas('OpenStreetMap tile server unreachable or offline.');
+              }
+            });
+
+            osmLayer.addTo(leafletMap);
+
+            leafletMap.on('click', (e) => {
+              if (!e || !e.latlng) return;
+              handleMapCoordinatePick(e.latlng.lat, e.latlng.lng);
+            });
+
+            dom.mapEngineTag.textContent = 'Leaflet + OpenStreetMap';
+            usingFallbackCanvas = false;
+            syncMapVisuals();
+            return;
+          } catch (err) {
+            console.warn('Leaflet init failed, switching to radar canvas fallback:', err);
+          }
+        }
+
+        activateFallbackCanvas('Leaflet library unavailable — using offline Radar Coordinate Grid.');
+      }
+
+      function activateFallbackCanvas(reason) {
+        if (usingFallbackCanvas) return;
+        usingFallbackCanvas = true;
+
+        if (leafletMap) {
+          try {
+            leafletMap.remove();
+          } catch (_) {
+            // ignore cleanup error
+          }
+          leafletMap = null;
+        }
+
+        dom.leafletMapEl.classList.add('hidden');
+        dom.fallbackCanvas.classList.remove('hidden');
+        dom.fallbackNotice.classList.remove('hidden');
+        dom.mapEngineTag.textContent = 'Radar Grid Fallback';
+        dom.engineStatusReadout.textContent = 'Radar Grid • GPS Ready';
+
+        resizeFallbackCanvas();
+        syncMapVisuals();
+        addLog('MAP ENGINE', reason, 'warn');
+      }
+
+      function resizeFallbackCanvas() {
+        if (!usingFallbackCanvas || !dom.fallbackCanvas) return;
+        const parent = dom.fallbackCanvas.parentElement;
+        if (!parent) return;
+        const rect = parent.getBoundingClientRect();
+        const dpr = window.devicePixelRatio || 1;
+        const width = Math.max(280, Math.floor(rect.width));
+        const height = Math.max(240, Math.floor(rect.height));
+
+        dom.fallbackCanvas.width = Math.floor(width * dpr);
+        dom.fallbackCanvas.height = Math.floor(height * dpr);
+        const ctx = dom.fallbackCanvas.getContext('2d');
+        if (ctx) {
+          ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+        }
+      }
+
+      // Convert lat/lng to canvas coordinates centered around state.userLat/userLng
+      function latLngToCanvas(lat, lng, width, height) {
+        // ~111,320 meters per degree latitude; longitude scaled by cos(lat)
+        const metersPerDegLat = 111320;
+        const metersPerDegLng = 111320 * Math.cos((state.userLat * Math.PI) / 180);
+        // Scale: ~3.2 km across canvas width so zones & user are clearly visible
+        const visibleMeters = 3200;
+        const scale = Math.min(width, height) / visibleMeters;
+
+        const dxMeters = (lng - state.userLng) * metersPerDegLng;
+        const dyMeters = (lat - state.userLat) * metersPerDegLat;
+
+        return {
+          x: width / 2 + dxMeters * scale,
+          y: height / 2 - dyMeters * scale,
+          scale,
+          metersPerDegLat,
+          metersPerDegLng,
+        };
+      }
+
+      function canvasToLatLng(x, y, width, height) {
+        const metersPerDegLat = 111320;
+        const metersPerDegLng = 111320 * Math.cos((state.userLat * Math.PI) / 180);
+        const visibleMeters = 3200;
+        const scale = Math.min(width, height) / visibleMeters;
+
+        const dxMeters = (x - width / 2) / scale;
+        const dyMeters = -(y - height / 2) / scale;
+
+        const lat = Math.max(-90, Math.min(90, state.userLat + dyMeters / metersPerDegLat));
+        const lng = Math.max(-180, Math.min(180, state.userLng + dxMeters / metersPerDegLng));
+        return { lat, lng };
+      }
+
+      function drawFallbackCanvas() {
+        if (!usingFallbackCanvas || !dom.fallbackCanvas) return;
+        const ctx = dom.fallbackCanvas.getContext('2d');
+        if (!ctx) return;
+
+        const dpr = window.devicePixelRatio || 1;
+        const width = dom.fallbackCanvas.width / dpr;
+        const height = dom.fallbackCanvas.height / dpr;
+
+        ctx.clearRect(0, 0, width, height);
+
+        // Background gradient
+        const bgGrad = ctx.createRadialGradient(
+          width / 2,
+          height / 2,
+          20,
+          width / 2,
+          height / 2,
+          Math.max(width, height) * 0.7
+        );
+        bgGrad.addColorStop(0, '#0f172a');
+        bgGrad.addColorStop(1, '#020617');
+        ctx.fillStyle = bgGrad;
+        ctx.fillRect(0, 0, width, height);
+
+        // Radar grid lines & concentric rings
+        ctx.strokeStyle = 'rgba(51, 65, 85, 0.45)';
+        ctx.lineWidth = 1;
+        const gridStep = 40;
+        for (let gx = (width / 2) % gridStep; gx < width; gx += gridStep) {
+          ctx.beginPath();
+          ctx.moveTo(gx, 0);
+          ctx.lineTo(gx, height);
+          ctx.stroke();
+        }
+        for (let gy = (height / 2) % gridStep; gy < height; gy += gridStep) {
+          ctx.beginPath();
+          ctx.moveTo(0, gy);
+          ctx.lineTo(width, gy);
+          ctx.stroke();
+        }
+
+        const evalData = evaluateGeofences();
+        const breachIds = new Set(evalData.breachingZones.map((b) => b.zone.id));
+
+        // Draw restricted zones
+        for (const zone of state.zones) {
+          const pos = latLngToCanvas(zone.lat, zone.lng, width, height);
+          const radiusPx = Math.max(10, zone.radiusMeters * pos.scale);
+          const isBreached = breachIds.has(zone.id);
+
+          ctx.beginPath();
+          ctx.arc(pos.x, pos.y, radiusPx, 0, Math.PI * 2);
+          if (!zone.enabled) {
+            ctx.fillStyle = 'rgba(100, 116, 139, 0.10)';
+            ctx.strokeStyle = 'rgba(148, 163, 184, 0.5)';
+          } else if (isBreached) {
+            ctx.fillStyle = 'rgba(244, 63, 94, 0.24)';
+            ctx.strokeStyle = 'rgba(251, 113, 133, 0.95)';
+          } else {
+            ctx.fillStyle = 'rgba(244, 63, 94, 0.14)';
+            ctx.strokeStyle = 'rgba(244, 63, 94, 0.75)';
+          }
+          ctx.lineWidth = isBreached ? 2.5 : 1.8;
+          ctx.fill();
+          ctx.stroke();
+
+          // Zone center dot & label
+          ctx.fillStyle = zone.enabled ? '#fb7185' : '#94a3b8';
+          ctx.beginPath();
+          ctx.arc(pos.x, pos.y, 4, 0, Math.PI * 2);
+          ctx.fill();
+
+          ctx.font = '600 11px Inter, sans-serif';
+          ctx.fillStyle = '#f1f5f9';
+          ctx.fillText(
+            `${zone.name} (${zone.radiusMeters}m)${zone.enabled ? '' : ' [OFF]'}`,
+            pos.x + 8,
+            pos.y - 6
+          );
+        }
+
+        // Draw draft zone preview when in Zone pick mode
+        if (state.mapPickMode === 'zone') {
+          const dPos = latLngToCanvas(state.draftZoneLat, state.draftZoneLng, width, height);
+          const dRadPx = Math.max(10, state.draftZoneRadius * dPos.scale);
+          ctx.save();
+          ctx.setLineDash([6, 4]);
+          ctx.beginPath();
+          ctx.arc(dPos.x, dPos.y, dRadPx, 0, Math.PI * 2);
+          ctx.strokeStyle = '#fbbf24';
+          ctx.lineWidth = 2;
+          ctx.stroke();
+          ctx.restore();
+
+          ctx.fillStyle = '#fbbf24';
+          ctx.font = '600 11px Inter, sans-serif';
+          ctx.fillText(`Draft Zone (${state.draftZoneRadius}m)`, dPos.x + 8, dPos.y + 14);
+        }
+
+        // Draw user location marker at center
+        const userPos = latLngToCanvas(state.userLat, state.userLng, width, height);
+        const hasAnyBreach = evalData.breachingZones.length > 0;
+
+        ctx.beginPath();
+        ctx.arc(userPos.x, userPos.y, 14, 0, Math.PI * 2);
+        ctx.fillStyle = hasAnyBreach ? 'rgba(244, 63, 94, 0.25)' : 'rgba(99, 102, 241, 0.25)';
+        ctx.fill();
+
+        ctx.beginPath();
+        ctx.arc(userPos.x, userPos.y, 7, 0, Math.PI * 2);
+        ctx.fillStyle = hasAnyBreach ? '#f43f5e' : '#6366f1';
+        ctx.fill();
+        ctx.lineWidth = 2.5;
+        ctx.strokeStyle = '#ffffff';
+        ctx.stroke();
+
+        ctx.fillStyle = '#e2e8f0';
+        ctx.font = '700 11px Inter, sans-serif';
+        ctx.fillText('YOU', userPos.x + 11, userPos.y + 4);
+      }
+
+      function syncMapVisuals() {
+        const evalData = evaluateGeofences();
+        const breachIds = new Set(evalData.breachingZones.map((b) => b.zone.id));
+
+        if (usingFallbackCanvas) {
+          drawFallbackCanvas();
+          return;
+        }
+
+        if (!leafletMap || typeof window.L === 'undefined') return;
+
+        // Clear previous zone layers
+        for (const layer of leafletZoneLayers) {
+          leafletMap.removeLayer(layer);
+        }
+        leafletZoneLayers = [];
+
+        // Render restricted zones as circles
+        for (const zone of state.zones) {
+          const isBreached = breachIds.has(zone.id);
+          const circle = L.circle([zone.lat, zone.lng], {
+            radius: zone.radiusMeters,
+            color: !zone.enabled ? '#94a3b8' : isBreached ? '#fb7185' : '#f43f5e',
+            weight: isBreached ? 3 : 2,
+            dashArray: zone.enabled ? null : '5, 5',
+            fillColor: !zone.enabled ? '#64748b' : '#f43f5e',
+            fillOpacity: !zone.enabled ? 0.08 : isBreached ? 0.26 : 0.15,
+          }).addTo(leafletMap);
+
+          circle.bindPopup(
+            `<strong>${escapeHtml(zone.name)}</strong><br/>Radius: ${
+              zone.radiusMeters
+            }m<br/>Status: ${
+              !zone.enabled ? 'Disabled' : isBreached ? 'BREACHED (Inside)' : 'Active'
+            }`
+          );
+          leafletZoneLayers.push(circle);
+        }
+
+        // Draft zone preview when picking zone center on map
+        if (leafletDraftZoneMarker) {
+          leafletMap.removeLayer(leafletDraftZoneMarker);
+          leafletDraftZoneMarker = null;
+        }
+        if (state.mapPickMode === 'zone') {
+          leafletDraftZoneMarker = L.circle([state.draftZoneLat, state.draftZoneLng], {
+            radius: state.draftZoneRadius,
+            color: '#fbbf24',
+            weight: 2,
+            dashArray: '6, 4',
+            fillColor: '#f59e0b',
+            fillOpacity: 0.14,
+          }).addTo(leafletMap);
+        }
+
+        // User marker
+        const hasAnyBreach = evalData.breachingZones.length > 0;
+        const markerColor = hasAnyBreach ? '#f43f5e' : '#6366f1';
+        const userIcon = L.divIcon({
+          className: 'user-location-pin',
+          html: `<div style="position:relative;width:20px;height:20px;display:flex;align-items:center;justify-content:center;">
+            <span style="position:absolute;width:20px;height:20px;border-radius:9999px;background:${markerColor};opacity:0.35;"></span>
+            <span style="position:relative;width:12px;height:12px;border-radius:9999px;background:${markerColor};border:2.5px solid #ffffff;box-shadow:0 2px 6px rgba(0,0,0,0.5);"></span>
+          </div>`,
+          iconSize: [20, 20],
+          iconAnchor: [10, 10],
+        });
+
+        if (!leafletUserMarker) {
+          leafletUserMarker = L.marker([state.userLat, state.userLng], { icon: userIcon }).addTo(
+            leafletMap
+          );
+          leafletUserMarker.bindTooltip('Your Location', { direction: 'top' });
+        } else {
+          leafletUserMarker.setLatLng([state.userLat, state.userLng]);
+          leafletUserMarker.setIcon(userIcon);
+        }
+      }
+
+      // Handle clicking/tapping on map or radar canvas
+      function handleMapCoordinatePick(lat, lng) {
+        const clampedLat = Math.max(-90, Math.min(90, Number(lat.toFixed(6))));
+        const clampedLng = Math.max(-180, Math.min(180, Number(lng.toFixed(6))));
+
+        if (state.mapPickMode === 'zone') {
+          state.draftZoneLat = clampedLat;
+          state.draftZoneLng = clampedLng;
+          dom.zoneLatInput.value = clampedLat.toFixed(6);
+          dom.zoneLngInput.value = clampedLng.toFixed(6);
+          syncMapVisuals();
+          showToast(
+            `Zone center picked: ${clampedLat.toFixed(5)}, ${clampedLng.toFixed(5)}`,
+            'info'
+          );
+          addLog(
+            'ZONE PICK',
+            `Selected zone center (${clampedLat.toFixed(5)}, ${clampedLng.toFixed(5)}) on map.`,
+            'info'
+          );
+        } else {
+          setUserLocation(clampedLat, clampedLng, 'Map Pin Selection', false);
+          addLog(
+            'COORDINATES',
+            `Moved user to (${clampedLat.toFixed(5)}, ${clampedLng.toFixed(5)}) via map click.`,
+            'info'
+          );
+        }
+      }
+
+      // Update user location and refresh entire UI
+      function setUserLocation(lat, lng, sourceLabel, shouldPanMap = true) {
+        const numLat = Number(lat);
+        const numLng = Number(lng);
+        if (!Number.isFinite(numLat) || !Number.isFinite(numLng)) {
+          showToast('Please enter valid numeric latitude and longitude values.', 'error');
+          return;
+        }
+        if (numLat < -90 || numLat > 90 || numLng < -180 || numLng > 180) {
+          showToast('Latitude must be between -90 and 90; longitude between -180 and 180.', 'error');
+          return;
+        }
+
+        state.userLat = numLat;
+        state.userLng = numLng;
+        if (sourceLabel) {
+          state.locationSource = sourceLabel;
+        }
+
+        dom.latInput.value = numLat.toFixed(6);
+        dom.lngInput.value = numLng.toFixed(6);
+
+        if (shouldPanMap && leafletMap && !usingFallbackCanvas) {
+          leafletMap.panTo([numLat, numLng], { animate: true });
+        }
+
+        renderAll();
+      }
+
+      // Switch Map Click Mode ('user' vs 'zone')
+      function setMapPickMode(mode) {
+        state.mapPickMode = mode === 'zone' ? 'zone' : 'user';
+        if (state.mapPickMode === 'zone') {
+          dom.modeZoneBtn.className =
+            'px-3 py-1.5 rounded-xl text-xs font-semibold bg-rose-600 text-white shadow-sm transition cursor-pointer';
+          dom.modeUserBtn.className =
+            'px-3 py-1.5 rounded-xl text-xs font-semibold bg-slate-800 hover:bg-slate-700 text-slate-200 border border-slate-700 transition cursor-pointer';
+          dom.mapModeBadge.textContent = 'Click Map: Pick Zone Center';
+          dom.mapModeBadge.className =
+            'text-[11px] font-medium px-2.5 py-0.5 rounded-full bg-rose-500/15 text-rose-300 border border-rose-500/30';
+        } else {
+          dom.modeUserBtn.className =
+            'px-3 py-1.5 rounded-xl text-xs font-semibold bg-indigo-600 text-white shadow-sm transition cursor-pointer';
+          dom.modeZoneBtn.className =
+            'px-3 py-1.5 rounded-xl text-xs font-semibold bg-slate-800 hover:bg-slate-700 text-slate-200 border border-slate-700 transition cursor-pointer';
+          dom.mapModeBadge.textContent = 'Click Map: Set User Location';
+          dom.mapModeBadge.className =
+            'text-[11px] font-medium px-2.5 py-0.5 rounded-full bg-indigo-500/15 text-indigo-300 border border-indigo-500/30';
+        }
+        syncMapVisuals();
+      }
+
+      // Browser Geolocation: One-shot getCurrentPosition
+      function requestCurrentGpsPosition() {
+        if (!('geolocation' in navigator)) {
+          showToast('Browser Geolocation API is not supported in this browser.', 'warn');
+          addLog('GPS', 'Geolocation API unsupported in this environment.', 'warn');
+          return;
+        }
+
+        dom.useGpsBtn.disabled = true;
+        showToast('Requesting current GPS position...', 'info');
+
+        navigator.geolocation.getCurrentPosition(
+          (pos) => {
+            dom.useGpsBtn.disabled = false;
+            const { latitude, longitude, accuracy } = pos.coords;
+            setUserLocation(
+              latitude,
+              longitude,
+              `Browser GPS (±${Math.round(accuracy)}m)`,
+              true
+            );
+            showToast('Updated coordinates from device GPS.', 'success');
+            addLog(
+              'GPS FIX',
+              `getCurrentPosition -> (${latitude.toFixed(5)}, ${longitude.toFixed(
+                5
+              )}) accuracy ±${Math.round(accuracy)}m.`,
+              'success'
+            );
+          },
+          (err) => {
+            dom.useGpsBtn.disabled = false;
+            const msg = err && err.message ? err.message : 'Location permission denied or unavailable.';
+            showToast(`GPS unavailable: ${msg}. Use map click, presets, or manual coordinates.`, 'warn');
+            addLog('GPS ERROR', `getCurrentPosition failed: ${msg}`, 'warn');
+          },
+          { enableHighAccuracy: true, timeout: 10000, maximumAge: 0 }
+        );
+      }
+
+      // Browser Geolocation: Continuous watchPosition toggle
+      function toggleWatchPosition() {
+        if (state.watchId !== null) {
+          if ('geolocation' in navigator) {
+            navigator.geolocation.clearWatch(state.watchId);
+          }
+          state.watchId = null;
+          updateWatchButtonUi();
+          showToast('Stopped continuous GPS position watch.', 'info');
+          addLog('GPS WATCH', 'Stopped watchPosition tracking.', 'info');
+          return;
+        }
+
+        if (!('geolocation' in navigator)) {
+          showToast('Browser Geolocation watchPosition is not supported here.', 'warn');
+          return;
+        }
+
+        state.watchId = navigator.geolocation.watchPosition(
+          (pos) => {
+            const { latitude, longitude, accuracy } = pos.coords;
+            setUserLocation(
+              latitude,
+              longitude,
+              `Live Watch GPS (±${Math.round(accuracy)}m)`,
+              true
+            );
+          },
+          (err) => {
+            const msg = err && err.message ? err.message : 'Watch position error';
+            showToast(`Watch GPS notice: ${msg}`, 'warn');
+            addLog('GPS WATCH', `watchPosition error: ${msg}`, 'warn');
+          },
+          { enableHighAccuracy: true, timeout: 12000, maximumAge: 2000 }
+        );
+
+        updateWatchButtonUi();
+        showToast('Started continuous GPS watchPosition.', 'success');
+        addLog('GPS WATCH', 'Started continuous watchPosition tracking.', 'success');
+      }
+
+      function updateWatchButtonUi() {
+        const watching = state.watchId !== null;
+        dom.watchGpsLabel.textContent = watching ? 'Watch Position: ON' : 'Watch Position: OFF';
+        dom.watchGpsDot.className = watching
+          ? 'w-2 h-2 rounded-full bg-emerald-400 animate-ping'
+          : 'w-2 h-2 rounded-full bg-slate-400';
+        dom.watchGpsBtn.className = watching
+          ? 'px-3 py-1.5 rounded-xl text-xs font-semibold bg-emerald-600/25 text-emerald-200 border border-emerald-500/50 transition cursor-pointer flex items-center gap-1.5'
+          : 'px-3 py-1.5 rounded-xl text-xs font-semibold bg-slate-800 hover:bg-slate-700 text-slate-200 border border-slate-700 transition cursor-pointer flex items-center gap-1.5';
+      }
+
+      // OpenStreetMap Nominatim Place Search (Keyless, with graceful failure handling)
+      async function handlePlaceSearch(e) {
+        e.preventDefault();
+        const query = dom.placeSearchInput.value.trim();
+        if (!query) {
+          showToast('Type a place or landmark name to search.', 'info');
+          return;
+        }
+
+        dom.placeSearchBtn.disabled = true;
+        dom.placeSearchBtn.textContent = 'Searching...';
+        dom.placeSearchResults.innerHTML = '';
+        dom.placeSearchResults.classList.add('hidden');
+
+        try {
+          const endpoint = `https://nominatim.openstreetmap.org/search?format=json&limit=5&q=${encodeURIComponent(
+            query
+          )}`;
+          const res = await fetch(endpoint, {
+            headers: { Accept: 'application/json' },
+          });
+          if (!res.ok) {
+            throw new Error(`HTTP ${res.status}`);
+          }
+          const results = await res.json();
+          if (!Array.isArray(results) || results.length === 0) {
+            dom.placeSearchResults.innerHTML = `<div class="rounded-xl bg-slate-950 border border-slate-800 px-3 py-2 text-xs text-slate-400">No places found for "${escapeHtml(
+              query
+            )}". Try another name or click directly on the map.</div>`;
+            dom.placeSearchResults.classList.remove('hidden');
+            return;
+          }
+
+          dom.placeSearchResults.innerHTML = '';
+          for (const item of results) {
+            const lat = Number(item.lat);
+            const lon = Number(item.lon);
+            if (!Number.isFinite(lat) || !Number.isFinite(lon)) continue;
+
+            const btn = document.createElement('button');
+            btn.type = 'button';
+            btn.className =
+              'w-full text-left rounded-xl bg-slate-950 hover:bg-slate-800 border border-slate-800 px-3 py-2 text-xs text-slate-200 transition flex items-center justify-between gap-2 cursor-pointer';
+            const shortName = (item.display_name || query).split(',').slice(0, 3).join(',');
+            btn.innerHTML = `
+              <span class="truncate">${escapeHtml(item.display_name || query)}</span>
+              <span class="font-mono text-[11px] text-indigo-300 shrink-0">${lat.toFixed(
+                4
+              )}, ${lon.toFixed(4)}</span>
+            `;
+            btn.addEventListener('click', () => {
+              setUserLocation(lat, lon, `Search: ${shortName}`, true);
+              dom.placeSearchResults.classList.add('hidden');
+              addLog(
+                'SEARCH',
+                `Moved to "${shortName}" (${lat.toFixed(5)}, ${lon.toFixed(5)}).`,
+                'info'
+              );
+              showToast(`Moved to ${shortName}`, 'success');
+            });
+            dom.placeSearchResults.appendChild(btn);
+          }
+          dom.placeSearchResults.classList.remove('hidden');
+        } catch (err) {
+          const reason = err && err.message ? err.message : 'Network error';
+          dom.placeSearchResults.innerHTML = `<div class="rounded-xl bg-slate-950 border border-amber-500/30 px-3 py-2 text-xs text-amber-200">Place search unavailable (${escapeHtml(
+            reason
+          )}). You can still pick coordinates on the map, choose a Pune preset, or enter lat/lng manually.</div>`;
+          dom.placeSearchResults.classList.remove('hidden');
+        } finally {
+          dom.placeSearchBtn.disabled = false;
+          dom.placeSearchBtn.textContent = 'Search Place';
+        }
+      }
+
+      // Render Presets
+      function renderPresets() {
+        dom.presetsContainer.innerHTML = '';
+        for (const preset of LOCATION_PRESETS) {
+          const btn = document.createElement('button');
+          btn.type = 'button';
+          btn.className =
+            'px-3 py-1.5 rounded-xl text-xs font-medium bg-slate-950 hover:bg-slate-800 text-slate-200 border border-slate-800 hover:border-indigo-500/40 transition cursor-pointer';
+          btn.textContent = preset.label;
+          btn.addEventListener('click', () => {
+            setUserLocation(preset.lat, preset.lng, preset.description, true);
+            addLog(
+              'PRESET',
+              `Selected "${preset.label}" (${preset.lat.toFixed(4)}, ${preset.lng.toFixed(4)}).`,
+              'info'
+            );
+          });
+          dom.presetsContainer.appendChild(btn);
+        }
+      }
+
+      // Render Restricted Zones List
+      function renderZonesList(evalData) {
+        dom.zonesListContainer.innerHTML = '';
+        if (state.zones.length === 0) {
+          dom.zonesListContainer.innerHTML = `<div class="rounded-xl bg-slate-950 border border-slate-800 p-4 text-xs text-slate-400 text-center">No restricted zones configured. Add one above or reset defaults.</div>`;
+          return;
+        }
+
+        const evalMap = new Map(evalData.zoneEvaluations.map((item) => [item.zone.id, item]));
+
+        for (const zone of state.zones) {
+          const info = evalMap.get(zone.id);
+          const distMeters = info ? info.distanceMeters : 0;
+          const isInside = info ? info.inside : false;
+
+          const card = document.createElement('div');
+          card.className = `rounded-xl border p-3.5 transition ${
+            isInside
+              ? 'bg-rose-950/25 border-rose-500/50'
+              : 'bg-slate-950/90 border-slate-800'
+          }`;
+
+          card.innerHTML = `
+            <div class="flex flex-wrap items-start justify-between gap-2">
+              <div>
+                <div class="flex items-center gap-2 flex-wrap">
+                  <span class="text-xs sm:text-sm font-bold text-white">${escapeHtml(
+                    zone.name
+                  )}</span>
+                  ${
+                    isInside
+                      ? `<span class="text-[10px] font-bold uppercase px-2 py-0.5 rounded-full bg-rose-500/20 text-rose-300 border border-rose-500/40">Inside Zone</span>`
+                      : zone.enabled
+                      ? `<span class="text-[10px] font-semibold px-2 py-0.5 rounded-full bg-slate-800 text-slate-300">Active</span>`
+                      : `<span class="text-[10px] font-semibold px-2 py-0.5 rounded-full bg-slate-900 text-slate-500 border border-slate-800">Paused</span>`
+                  }
+                </div>
+                <div class="mt-1 text-[11px] font-mono text-slate-400">
+                  Center: ${zone.lat.toFixed(5)}, ${zone.lng.toFixed(5)} • Radius: ${
+            zone.radiusMeters
+          }m • Distance: <span class="text-slate-200 font-semibold">${formatDistance(
+            distMeters
+          )}</span>
+                </div>
+              </div>
+
+              <div class="flex items-center gap-1.5">
+                <button
+                  type="button"
+                  data-zone-focus="${escapeHtml(zone.id)}"
+                  class="px-2.5 py-1 rounded-lg text-[11px] font-semibold bg-slate-800 hover:bg-slate-700 text-slate-200 transition cursor-pointer"
+                >
+                  Center Map
+                </button>
+                <button
+                  type="button"
+                  data-zone-toggle="${escapeHtml(zone.id)}"
+                  class="px-2.5 py-1 rounded-lg text-[11px] font-semibold ${
+                    zone.enabled
+                      ? 'bg-amber-500/15 hover:bg-amber-500/25 text-amber-300 border border-amber-500/30'
+                      : 'bg-emerald-500/15 hover:bg-emerald-500/25 text-emerald-300 border border-emerald-500/30'
+                  } transition cursor-pointer"
+                >
+                  ${zone.enabled ? 'Disable' : 'Enable'}
+                </button>
+                <button
+                  type="button"
+                  data-zone-delete="${escapeHtml(zone.id)}"
+                  class="px-2.5 py-1 rounded-lg text-[11px] font-semibold bg-rose-500/15 hover:bg-rose-500/25 text-rose-300 border border-rose-500/30 transition cursor-pointer"
+                >
+                  Delete
+                </button>
+              </div>
+            </div>
+          `;
+
+          card
+            .querySelector(`[data-zone-focus="${zone.id}"]`)
+            .addEventListener('click', () => {
+              if (leafletMap && !usingFallbackCanvas) {
+                leafletMap.setView([zone.lat, zone.lng], 15, { animate: true });
+              }
+              showToast(`Centered map on "${zone.name}"`, 'info');
+            });
+
+          card
+            .querySelector(`[data-zone-toggle="${zone.id}"]`)
+            .addEventListener('click', () => {
+              zone.enabled = !zone.enabled;
+              addLog(
+                'ZONE RULE',
+                `${zone.enabled ? 'Enabled' : 'Disabled'} zone "${zone.name}".`,
+                'info'
+              );
+              renderAll();
+            });
+
+          card
+            .querySelector(`[data-zone-delete="${zone.id}"]`)
+            .addEventListener('click', () => {
+              const name = zone.name;
+              state.zones = state.zones.filter((z) => z.id !== zone.id);
+              addLog('ZONE RULE', `Deleted zone "${name}".`, 'warn');
+              showToast(`Deleted "${name}"`, 'info');
+              renderAll();
+            });
+
+          dom.zonesListContainer.appendChild(card);
+        }
+      }
+
+      // Render Per-App Lock Policy Toggles (Instagram, Snapchat, Facebook)
+      function renderLockPolicyToggles(hasActiveBreach) {
+        dom.lockPolicyToggles.innerHTML = '';
+        const order = ['instagram', 'snapchat', 'facebook'];
+
+        for (const appKey of order) {
+          const app = state.apps[appKey];
+          const isCurrentlyLocked = hasActiveBreach && app.lockEnabled;
+
+          const row = document.createElement('div');
+          row.className = `rounded-xl border p-3 flex items-center justify-between gap-3 transition ${
+            isCurrentlyLocked
+              ? 'bg-rose-950/25 border-rose-500/40'
+              : 'bg-slate-950/80 border-slate-800'
+          }`;
+
+          row.innerHTML = `
+            <div class="flex items-center gap-3 min-w-0">
+              <div class="w-9 h-9 rounded-xl bg-gradient-to-br ${
+                app.accentClass
+              } flex items-center justify-center text-white font-bold text-xs shadow shrink-0">
+                ${app.name.slice(0, 2).toUpperCase()}
+              </div>
+              <div class="min-w-0">
+                <div class="flex items-center gap-2">
+                  <span class="text-xs sm:text-sm font-bold text-white truncate">${escapeHtml(
+                    app.name
+                  )}</span>
+                  <span class="text-[10px] font-semibold px-2 py-0.5 rounded-full ${
+                    isCurrentlyLocked
+                      ? 'bg-rose-500/20 text-rose-300 border border-rose-500/30'
+                      : app.lockEnabled
+                      ? 'bg-slate-800 text-slate-300'
+                      : 'bg-emerald-500/15 text-emerald-300'
+                  }">
+                    ${
+                      isCurrentlyLocked
+                        ? 'LOCKED NOW'
+                        : app.lockEnabled
+                        ? 'Lock Armed'
+                        : 'Unlocked'
+                    }
+                  </span>
+                </div>
+                <p class="text-[11px] text-slate-400 truncate">
+                  ${
+                    app.lockEnabled
+                      ? 'Blocks inside active restricted zones'
+                      : 'Allowed even inside restricted zones'
+                  }
+                </p>
+              </div>
+            </div>
+
+            <button
+              type="button"
+              role="switch"
+              aria-checked="${app.lockEnabled}"
+              data-policy-toggle="${app.id}"
+              class="w-12 h-7 rounded-full p-1 transition flex items-center cursor-pointer shrink-0 ${
+                app.lockEnabled ? 'bg-indigo-600 justify-end' : 'bg-slate-700 justify-start'
+              }"
+            >
+              <span class="w-5 h-5 rounded-full bg-white shadow transition"></span>
+            </button>
+          `;
+
+          row
+            .querySelector(`[data-policy-toggle="${app.id}"]`)
+            .addEventListener('click', () => {
+              app.lockEnabled = !app.lockEnabled;
+              addLog(
+                'LOCK POLICY',
+                `${app.name} zone-lock policy set to ${
+                  app.lockEnabled ? 'LOCKED IN ZONE' : 'UNLOCKED'
+                }.`,
+                app.lockEnabled ? 'warn' : 'info'
+              );
+              renderAll();
+            });
+
+          dom.lockPolicyToggles.appendChild(row);
+        }
+      }
+
+      // Render Phone Simulator Tabs & Active App Interactive Mini-Content
+      function renderPhoneSimulator(evalData) {
+        const activeAppKey = state.activeApp;
+        const app = state.apps[activeAppKey];
+        const hasBreach = Boolean(evalData.activeBreach);
+
+        // Update phone status indicator
+        if (hasBreach) {
+          dom.phoneZoneIndicator.textContent = `In: ${evalData.activeBreach.zone.name}`;
+          dom.phoneZoneIndicator.className =
+            'px-2 py-0.5 rounded-full bg-rose-500/20 text-rose-300 truncate max-w-[170px]';
+        } else {
+          dom.phoneZoneIndicator.textContent = 'Zone Clear';
+          dom.phoneZoneIndicator.className =
+            'px-2 py-0.5 rounded-full bg-emerald-500/15 text-emerald-300';
+        }
+
+        // Update tab active styles and lock dots
+        const tabButtons = dom.appTabsBar.querySelectorAll('.app-tab-btn');
+        tabButtons.forEach((btn) => {
+          const key = btn.getAttribute('data-app');
+          const isSelected = key === activeAppKey;
+          const isAppLocked = hasBreach && state.apps[key] && state.apps[key].lockEnabled;
+
+          btn.className = isSelected
+            ? 'app-tab-btn py-2 px-2 rounded-xl text-xs font-semibold flex items-center justify-center gap-1.5 transition cursor-pointer bg-slate-800 text-white border border-slate-600 shadow-sm'
+            : 'app-tab-btn py-2 px-2 rounded-xl text-xs font-semibold flex items-center justify-center gap-1.5 transition cursor-pointer text-slate-400 hover:text-white hover:bg-slate-900';
+
+          const badge = btn.querySelector(`[data-lock-badge="${key}"]`);
+          if (badge) {
+            badge.classList.toggle('hidden', !isAppLocked);
+          }
+        });
+
+        // Render active app mini-content
+        if (activeAppKey === 'instagram') {
+          const p1Liked = Boolean(app.likedPosts.post1);
+          dom.phoneAppViewport.innerHTML = `
+            <div class="flex items-center justify-between border-b border-slate-800/80 pb-2.5">
+              <div class="flex items-center gap-2">
+                <span class="text-sm font-extrabold tracking-tight bg-gradient-to-r from-pink-400 via-rose-400 to-amber-300 bg-clip-text text-transparent">
+                  Instagram
+                </span>
+                <span class="text-[10px] text-slate-400">Mini Feed</span>
+              </div>
+              <span class="text-[11px] text-slate-400">${app.comments.length} notes</span>
+            </div>
+
+            <div class="rounded-2xl bg-slate-900 border border-slate-800 p-3 space-y-2.5">
+              <div class="flex items-center justify-between">
+                <div class="flex items-center gap-2">
+                  <div class="w-7 h-7 rounded-full bg-gradient-to-tr from-amber-400 to-pink-600 flex items-center justify-center text-[11px] font-bold text-white">
+                    AR
+                  </div>
+                  <div>
+                    <div class="text-xs font-semibold text-white">aarav_pune</div>
+                    <div class="text-[10px] text-slate-400">Fergusson College Rd, Pune</div>
+                  </div>
+                </div>
+                <span class="text-[10px] text-slate-500">12m ago</span>
+              </div>
+
+              <div class="rounded-xl bg-gradient-to-br from-indigo-900/60 via-purple-900/50 to-pink-900/50 border border-slate-800 p-4 text-center">
+                <div class="text-xs font-semibold text-pink-200">Sunset Campus Sketch &amp; Notes</div>
+                <div class="text-[11px] text-slate-300 mt-1">Testing geofence app restriction policies</div>
+              </div>
+
+              <div class="flex items-center justify-between pt-1">
+                <button
+                  id="igLikeBtn"
+                  type="button"
+                  class="px-3 py-1.5 rounded-xl text-xs font-semibold border transition cursor-pointer ${
+                    p1Liked
+                      ? 'bg-rose-500/20 text-rose-300 border-rose-500/40'
+                      : 'bg-slate-800 text-slate-200 border-slate-700 hover:bg-slate-700'
+                  }"
+                >
+                  ${p1Liked ? '♥ Liked' : '♡ Like'} (${app.likes.post1})
+                </button>
+                <span class="text-[11px] text-slate-400">Tap to interact</span>
+              </div>
+            </div>
+
+            <div class="rounded-2xl bg-slate-900/80 border border-slate-800 p-3 space-y-2">
+              <div class="text-[11px] font-semibold text-slate-300">Quick Comments</div>
+              <div class="space-y-1 max-h-20 overflow-y-auto text-xs text-slate-300">
+                ${app.comments
+                  .map(
+                    (c) =>
+                      `<div class="px-2.5 py-1 rounded-lg bg-slate-950 border border-slate-800/80">${escapeHtml(
+                        c
+                      )}</div>`
+                  )
+                  .join('')}
+              </div>
+              <form id="igCommentForm" class="flex gap-1.5 pt-1">
+                <input
+                  id="igCommentInput"
+                  type="text"
+                  placeholder="Add a comment..."
+                  class="flex-1 rounded-xl bg-slate-950 border border-slate-700 px-2.5 py-1.5 text-xs text-white outline-none"
+                />
+                <button
+                  type="submit"
+                  class="px-3 py-1.5 rounded-xl text-xs font-semibold bg-pink-600 hover:bg-pink-500 text-white cursor-pointer"
+                >
+                  Post
+                </button>
+              </form>
+            </div>
+          `;
+
+          const igLikeBtn = document.getElementById('igLikeBtn');
+          if (igLikeBtn) {
+            igLikeBtn.addEventListener('click', () => {
+              const liked = Boolean(app.likedPosts.post1);
+              app.likedPosts.post1 = !liked;
+              app.likes.post1 += liked ? -1 : 1;
+              renderPhoneSimulator(evalData);
+            });
+          }
+
+          const igCommentForm = document.getElementById('igCommentForm');
+          if (igCommentForm) {
+            igCommentForm.addEventListener('submit', (e) => {
+              e.preventDefault();
+              const input = document.getElementById('igCommentInput');
+              const val = input ? input.value.trim() : '';
+              if (!val) return;
+              app.comments.push(val);
+              renderPhoneSimulator(evalData);
+            });
+          }
+        } else if (activeAppKey === 'snapchat') {
+          const filters = ['Golden Hour', 'Retro Lens', 'Neon Grid'];
+          dom.phoneAppViewport.innerHTML = `
+            <div class="flex items-center justify-between border-b border-slate-800/80 pb-2.5">
+              <div class="flex items-center gap-2">
+                <span class="text-sm font-extrabold text-amber-300">Snapchat</span>
+                <span class="text-[10px] text-slate-400">Snap &amp; Streak</span>
+              </div>
+              <span class="text-[11px] font-mono font-bold text-amber-300">🔥 ${app.streakDays}d</span>
+            </div>
+
+            <div class="rounded-2xl bg-gradient-to-b from-amber-500/15 to-slate-900 border border-amber-500/30 p-4 space-y-3 text-center">
+              <div class="text-xs font-semibold text-amber-200">
+                Active Lens: <span class="underline">${escapeHtml(app.activeFilter)}</span>
+              </div>
+              <p class="text-[11px] text-slate-300">
+                Snaps sent today: <strong class="text-white">${app.snapsSent}</strong>
+              </p>
+
+              <div class="flex flex-wrap justify-center gap-1.5">
+                ${filters
+                  .map(
+                    (f) => `<button
+                      type="button"
+                      data-snap-filter="${escapeHtml(f)}"
+                      class="px-2.5 py-1 rounded-xl text-[11px] font-semibold border transition cursor-pointer ${
+                        app.activeFilter === f
+                          ? 'bg-amber-400 text-slate-950 border-amber-300'
+                          : 'bg-slate-950 text-slate-300 border-slate-700 hover:bg-slate-800'
+                      }"
+                    >${escapeHtml(f)}</button>`
+                  )
+                  .join('')}
+              </div>
+
+              <button
+                id="sendSnapBtn"
+                type="button"
+                class="w-full py-2 rounded-xl text-xs font-bold bg-amber-400 hover:bg-amber-300 text-slate-950 transition cursor-pointer"
+              >
+                Send Snap (+1 Streak)
+              </button>
+            </div>
+
+            <div class="rounded-2xl bg-slate-900/80 border border-slate-800 p-3 space-y-1.5">
+              <div class="text-[11px] font-semibold text-slate-300">Recent Snap Notes</div>
+              ${app.notes
+                .slice(-3)
+                .map(
+                  (n) =>
+                    `<div class="px-2.5 py-1.5 rounded-lg bg-slate-950 border border-slate-800/80 text-xs text-slate-300">${escapeHtml(
+                      n
+                    )}</div>`
+                )
+                .join('')}
+            </div>
+          `;
+
+          dom.phoneAppViewport.querySelectorAll('[data-snap-filter]').forEach((btn) => {
+            btn.addEventListener('click', () => {
+              app.activeFilter = btn.getAttribute('data-snap-filter');
+              renderPhoneSimulator(evalData);
+            });
+          });
+
+          const sendSnapBtn = document.getElementById('sendSnapBtn');
+          if (sendSnapBtn) {
+            sendSnapBtn.addEventListener('click', () => {
+              app.snapsSent += 1;
+              app.streakDays += 1;
+              app.notes.push(`Snap #${app.snapsSent} sent with ${app.activeFilter}`);
+              renderPhoneSimulator(evalData);
+            });
+          }
+        } else if (activeAppKey === 'facebook') {
+          const reacted = Boolean(app.reacted.fb1);
+          dom.phoneAppViewport.innerHTML = `
+            <div class="flex items-center justify-between border-b border-slate-800/80 pb-2.5">
+              <div class="flex items-center gap-2">
+                <span class="text-sm font-extrabold text-blue-400">Facebook</span>
+                <span class="text-[10px] text-slate-400">Campus Groups</span>
+              </div>
+              <span class="text-[11px] text-slate-400">${app.posts.length} posts</span>
+            </div>
+
+            <div class="space-y-2.5 max-h-56 overflow-y-auto pr-0.5">
+              ${app.posts
+                .map(
+                  (p) => `<div class="rounded-2xl bg-slate-900 border border-slate-800 p-3 space-y-1.5">
+                    <div class="flex items-center justify-between">
+                      <span class="text-xs font-bold text-white">${escapeHtml(p.author)}</span>
+                      <span class="text-[10px] text-slate-400">${escapeHtml(p.time)}</span>
+                    </div>
+                    <p class="text-xs text-slate-300">${escapeHtml(p.text)}</p>
+                  </div>`
+                )
+                .join('')}
+            </div>
+
+            <div class="flex items-center justify-between">
+              <button
+                id="fbReactBtn"
+                type="button"
+                class="px-3 py-1.5 rounded-xl text-xs font-semibold border transition cursor-pointer ${
+                  reacted
+                    ? 'bg-blue-600/25 text-blue-300 border-blue-500/50'
+                    : 'bg-slate-900 text-slate-200 border-slate-700 hover:bg-slate-800'
+                }"
+              >
+                ${reacted ? '👍 Supported' : '👍 Support'} (${app.reactions.fb1})
+              </button>
+            </div>
+
+            <form id="fbPostForm" class="flex gap-1.5 pt-1">
+              <input
+                id="fbPostInput"
+                type="text"
+                placeholder="Share a group update..."
+                class="flex-1 rounded-xl bg-slate-900 border border-slate-700 px-2.5 py-1.5 text-xs text-white outline-none"
+              />
+              <button
+                type="submit"
+                class="px-3 py-1.5 rounded-xl text-xs font-semibold bg-blue-600 hover:bg-blue-500 text-white cursor-pointer"
+              >
+                Share
+              </button>
+            </form>
+          `;
+
+          const fbReactBtn = document.getElementById('fbReactBtn');
+          if (fbReactBtn) {
+            fbReactBtn.addEventListener('click', () => {
+              const wasReacted = Boolean(app.reacted.fb1);
+              app.reacted.fb1 = !wasReacted;
+              app.reactions.fb1 += wasReacted ? -1 : 1;
+              renderPhoneSimulator(evalData);
+            });
+          }
+
+          const fbPostForm = document.getElementById('fbPostForm');
+          if (fbPostForm) {
+            fbPostForm.addEventListener('submit', (e) => {
+              e.preventDefault();
+              const input = document.getElementById('fbPostInput');
+              const val = input ? input.value.trim() : '';
+              if (!val) return;
+              app.posts.unshift({
+                author: 'You (Student)',
+                time: 'Just now',
+                text: val,
+              });
+              renderPhoneSimulator(evalData);
+            });
+          }
+        }
+
+        // Toggle "Locked in Restricted Zone" overlay for active app
+        const shouldLockActiveApp = hasBreach && app.lockEnabled;
+        if (shouldLockActiveApp) {
+          const breach = evalData.activeBreach;
+          dom.appLockOverlay.classList.remove('hidden');
+          dom.lockOverlayAppTitle.textContent = `${app.name} is Locked`;
+          dom.lockOverlayReason.textContent = `${app.name} has a restricted-zone lock enabled and is blocked while inside "${breach.zone.name}".`;
+          dom.lockOverlayZoneName.textContent = breach.zone.name;
+          dom.lockOverlayDistance.textContent = `${Math.round(breach.distanceMeters)} m`;
+          dom.lockOverlayRadius.textContent = `${breach.zone.radiusMeters} m`;
+        } else {
+          dom.appLockOverlay.classList.add('hidden');
+        }
+      }
+
+      // Render State Transition Log
+      function renderTransitionLog() {
+        dom.transitionLogContainer.innerHTML = '';
+        if (state.logs.length === 0) {
+          dom.transitionLogContainer.innerHTML = `<div class="rounded-xl bg-slate-950 border border-slate-800 p-3 text-xs text-slate-400">No state transitions recorded yet.</div>`;
+          return;
+        }
+
+        const badgeColors = {
+          alert: 'bg-rose-500/20 text-rose-300 border-rose-500/30',
+          success: 'bg-emerald-500/20 text-emerald-300 border-emerald-500/30',
+          warn: 'bg-amber-500/20 text-amber-300 border-amber-500/30',
+          info: 'bg-indigo-500/20 text-indigo-300 border-indigo-500/30',
+        };
+
+        for (const entry of state.logs) {
+          const row = document.createElement('div');
+          row.className =
+            'rounded-xl bg-slate-950/90 border border-slate-800/90 px-3 py-2 text-xs space-y-1';
+          row.innerHTML = `
+            <div class="flex items-center justify-between gap-2">
+              <span class="text-[10px] font-bold uppercase px-2 py-0.5 rounded-full border ${
+                badgeColors[entry.tone] || badgeColors.info
+              }">${escapeHtml(entry.category)}</span>
+              <span class="font-mono text-[10px] text-slate-500">${escapeHtml(entry.time)}</span>
+            </div>
+            <p class="text-slate-300 leading-snug">${escapeHtml(entry.message)}</p>
+          `;
+          dom.transitionLogContainer.appendChild(row);
+        }
+      }
+
+      // Render Summary Metrics & Global Badge
+      function renderSummary(evalData) {
+        dom.coordReadout.textContent = `${state.userLat.toFixed(6)}, ${state.userLng.toFixed(
+          6
+        )}`;
+        dom.locationSourceLabel.textContent = state.locationSource;
+
+        const hasBreach = Boolean(evalData.activeBreach);
+        const lockedApps = Object.values(state.apps).filter(
+          (a) => hasBreach && a.lockEnabled
+        );
+
+        if (hasBreach) {
+          const b = evalData.activeBreach;
+          dom.globalStatusBadge.className =
+            'flex items-center gap-2 px-3 py-1.5 rounded-full text-xs font-semibold border bg-rose-500/15 text-rose-300 border-rose-500/40';
+          dom.globalStatusDot.className = 'w-2 h-2 rounded-full bg-rose-400 animate-pulse';
+          dom.globalStatusText.textContent = `Inside: ${b.zone.name}`;
+
+          dom.zoneStateReadout.textContent = `RESTRICTED — ${b.zone.name}`;
+          dom.zoneStateReadout.className = 'mt-1 text-sm font-bold text-rose-400 truncate';
+          dom.nearestZoneReadout.textContent = `${Math.round(
+            b.distanceMeters
+          )}m from center (radius ${b.zone.radiusMeters}m)`;
+        } else {
+          dom.globalStatusBadge.className =
+            'flex items-center gap-2 px-3 py-1.5 rounded-full text-xs font-semibold border bg-emerald-500/10 text-emerald-300 border-emerald-500/30';
+          dom.globalStatusDot.className = 'w-2 h-2 rounded-full bg-emerald-400';
+          dom.globalStatusText.textContent = 'Outside Restricted Zones';
+
+          dom.zoneStateReadout.textContent = 'CLEAR — Outside Zones';
+          dom.zoneStateReadout.className = 'mt-1 text-sm font-bold text-emerald-400';
+          if (evalData.nearest) {
+            dom.nearestZoneReadout.textContent = `Nearest (${
+              evalData.nearest.zone.name
+            }): ${formatDistance(evalData.nearest.distanceMeters)} away`;
+          } else {
+            dom.nearestZoneReadout.textContent = 'No zones configured';
+          }
+        }
+
+        dom.lockedCountReadout.textContent = `${lockedApps.length} of 3 Locked`;
+        if (lockedApps.length > 0) {
+          dom.lockedAppsSummary.textContent = `Locked: ${lockedApps
+            .map((a) => a.name)
+            .join(', ')}`;
+        } else if (hasBreach) {
+          dom.lockedAppsSummary.textContent = 'In zone, but all app locks toggled OFF';
+        } else {
+          dom.lockedAppsSummary.textContent = 'Instagram, Snapchat, Facebook unlocked';
+        }
+      }
+
+      // Master UI Refresh
+      function renderAll() {
+        const evalData = evaluateGeofences();
+        renderSummary(evalData);
+        renderZonesList(evalData);
+        renderLockPolicyToggles(Boolean(evalData.activeBreach));
+        renderPhoneSimulator(evalData);
+        syncMapVisuals();
+      }
+
+      // Bind Event Listeners
+      function bindEvents() {
+        // Map click mode toggles
+        dom.modeUserBtn.addEventListener('click', () => setMapPickMode('user'));
+        dom.modeZoneBtn.addEventListener('click', () => setMapPickMode('zone'));
+        dom.pickZoneOnMapBtn.addEventListener('click', () => {
+          setMapPickMode('zone');
+          showToast('Click anywhere on the map to pick the new zone center.', 'info');
+        });
+
+        // Fallback canvas click/touch handling
+        dom.fallbackCanvas.addEventListener('click', (e) => {
+          if (!usingFallbackCanvas) return;
+          const rect = dom.fallbackCanvas.getBoundingClientRect();
+          const x = e.clientX - rect.left;
+          const y = e.clientY - rect.top;
+          const coords = canvasToLatLng(x, y, rect.width, rect.height);
+          handleMapCoordinatePick(coords.lat, coords.lng);
+        });
+
+        window.addEventListener('resize', () => {
+          if (usingFallbackCanvas) {
+            resizeFallbackCanvas();
+            drawFallbackCanvas();
+          } else if (leafletMap) {
+            leafletMap.invalidateSize();
+          }
+        });
+
+        // GPS buttons
+        dom.useGpsBtn.addEventListener('click', requestCurrentGpsPosition);
+        dom.watchGpsBtn.addEventListener('click', toggleWatchPosition);
+
+        // Place search
+        dom.placeSearchForm.addEventListener('submit', handlePlaceSearch);
+
+        // Manual coordinates form
+        dom.manualCoordForm.addEventListener('submit', (e) => {
+          e.preventDefault();
+          const lat = parseFloat(dom.latInput.value);
+          const lng = parseFloat(dom.lngInput.value);
+          setUserLocation(lat, lng, 'Manual Coordinates', true);
+          if (Number.isFinite(lat) && Number.isFinite(lng)) {
+            addLog(
+              'COORDINATES',
+              `Applied manual coordinates (${lat.toFixed(5)}, ${lng.toFixed(5)}).`,
+              'info'
+            );
+          }
+        });
+
+        // Zone radius slider & draft coordinates
+        dom.zoneRadiusSlider.addEventListener('input', () => {
+          const val = parseInt(dom.zoneRadiusSlider.value, 10) || 350;
+          state.draftZoneRadius = val;
+          dom.zoneRadiusValue.textContent = `${val} m`;
+          if (state.mapPickMode === 'zone') {
+            syncMapVisuals();
+          }
+        });
+
+        dom.zoneLatInput.addEventListener('input', () => {
+          const v = parseFloat(dom.zoneLatInput.value);
+          if (Number.isFinite(v)) {
+            state.draftZoneLat = v;
+            if (state.mapPickMode === 'zone') syncMapVisuals();
+          }
+        });
+
+        dom.zoneLngInput.addEventListener('input', () => {
+          const v = parseFloat(dom.zoneLngInput.value);
+          if (Number.isFinite(v)) {
+            state.draftZoneLng = v;
+            if (state.mapPickMode === 'zone') syncMapVisuals();
+          }
+        });
+
+        // Create new restricted zone
+        dom.createZoneForm.addEventListener('submit', (e) => {
+          e.preventDefault();
+          const name = dom.zoneNameInput.value.trim();
+          const lat = parseFloat(dom.zoneLatInput.value);
+          const lng = parseFloat(dom.zoneLngInput.value);
+          const radius = parseInt(dom.zoneRadiusSlider.value, 10) || 350;
+
+          if (!name) {
+            showToast('Please enter a zone name.', 'error');
+            return;
+          }
+          if (!Number.isFinite(lat) || lat < -90 || lat > 90) {
+            showToast('Enter a valid zone latitude (-90 to 90).', 'error');
+            return;
+          }
+          if (!Number.isFinite(lng) || lng < -180 || lng > 180) {
+            showToast('Enter a valid zone longitude (-180 to 180).', 'error');
+            return;
+          }
+
+          const newZone = {
+            id: `zone-${Date.now()}`,
+            name,
+            lat,
+            lng,
+            radiusMeters: radius,
+            enabled: true,
+          };
+          state.zones.push(newZone);
+          dom.zoneNameInput.value = '';
+          addLog(
+            'ZONE CREATED',
+            `Added "${name}" at (${lat.toFixed(5)}, ${lng.toFixed(5)}) with ${radius}m radius.`,
+            'info'
+          );
+          showToast(`Added restricted zone "${name}"`, 'success');
+          renderAll();
+        });
+
+        // Reset zones
+        dom.resetZonesBtn.addEventListener('click', () => {
+          state.zones = createDefaultZones();
+          addLog('ZONE RULE', 'Restored default Pune restricted zones.', 'info');
+          showToast('Reset to default restricted zones.', 'info');
+          renderAll();
+        });
+
+        // App tabs in phone simulator
+        dom.appTabsBar.addEventListener('click', (e) => {
+          const btn = e.target.closest('[data-app]');
+          if (!btn) return;
+          const appKey = btn.getAttribute('data-app');
+          if (state.apps[appKey]) {
+            state.activeApp = appKey;
+            renderPhoneSimulator(evaluateGeofences());
+          }
+        });
+
+        // Quick step outside button inside lock overlay
+        dom.overlayStepOutsideBtn.addEventListener('click', () => {
+          setUserLocation(18.5204, 73.8567, 'Preset: Pune City Center', true);
+          addLog('PRESET', 'Moved to Pune City Center (outside restricted zones).', 'info');
+        });
+
+        // Clear log
+        dom.clearLogBtn.addEventListener('click', () => {
+          state.logs = [];
+          renderTransitionLog();
+        });
+
+        // Architecture & APIs modal controls
+        const openModal = () => dom.architectureModal.classList.remove('hidden');
+        const closeModal = () => dom.architectureModal.classList.add('hidden');
+
+        dom.openArchitectureBtn.addEventListener('click', openModal);
+        dom.closeArchitectureBtn.addEventListener('click', closeModal);
+        dom.doneArchitectureBtn.addEventListener('click', closeModal);
+        dom.architectureModal.addEventListener('click', (e) => {
+          if (e.target === dom.architectureModal) closeModal();
+        });
+        document.addEventListener('keydown', (e) => {
+          if (e.key === 'Escape' && !dom.architectureModal.classList.contains('hidden')) {
+            closeModal();
+          }
+        });
+      }
+
+      // Initialize App
+      function init() {
+        cacheDom();
+        dom.latInput.value = state.userLat.toFixed(6);
+        dom.lngInput.value = state.userLng.toFixed(6);
+        dom.zoneLatInput.value = state.draftZoneLat.toFixed(6);
+        dom.zoneLngInput.value = state.draftZoneLng.toFixed(6);
+        dom.zoneRadiusValue.textContent = `${state.draftZoneRadius} m`;
+
+        renderPresets();
+        bindEvents();
+        initMapEngine();
+
+        addLog(
+          'SYSTEM',
+          'GeoFence Lock initialized with keyless OpenStreetMap & Haversine geofencing engine.',
+          'info'
+        );
+        renderAll();
+      }
+
+      if (document.readyState === 'loading') {
+        document.addEventListener('DOMContentLoaded', init);
+      } else {
+        init();
+      }
+    })();
+  </script>
+</body>
+</html>
